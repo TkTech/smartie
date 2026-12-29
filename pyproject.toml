@@ -42,7 +42,6 @@ dev = [
     "furo>=2024.8.6",
     {include-group = "test"},
     "sphinx>=7.1.2",
-    "ghp-import>=2.1.0",
 ]
 vm = [
     "pycdlib>=1.14.0",

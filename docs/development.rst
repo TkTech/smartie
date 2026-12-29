@@ -19,4 +19,8 @@ Releases
 
 Use ``uv version --bump patch``, ``minor`` or ``major`` to update
 ``pyproject.toml``. Commit and tag the change separately. Publishing the
-GitHub release uploads the package to PyPI and builds the documentation.
+GitHub release uploads the package to PyPI and then deploys the documentation
+to GitHub Pages.
+
+To redeploy only the documentation for an existing release, run
+``gh workflow run docs.yml --ref main -f tag=v5.0.0`` with the desired tag.
