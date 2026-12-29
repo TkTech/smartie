@@ -20,6 +20,7 @@ class Drive:
     kind: str
     path: str
     expect: dict[str, Any]
+    smartctl_path: str | None = None
 
     def open(self):
         return smartie.open(self.path)
@@ -28,9 +29,18 @@ class Drive:
     def smartctl(self) -> dict[str, Any]:
         if platform.system() == "Windows":
             pytest.skip("The Windows guest has no smartctl")
+        options = []
+        if platform.system() == "FreeBSD" and self.id == "usb":
+            options = ["-d", "scsi"]
         # smartctl also sets exit bits for drive health warnings.
         result = subprocess.run(
-            ["smartctl", "--json", "-a", self.path],
+            [
+                "smartctl",
+                "--json",
+                "-a",
+                *options,
+                self.smartctl_path or self.path,
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -42,6 +52,14 @@ class Drive:
                 f"Invalid smartctl output for {self.path}: "
                 f"{result.stderr or result.stdout}"
             ) from exc
+
+
+def diskinfo(paths) -> dict[int, str]:
+    output = subprocess.check_output(["diskinfo", *paths], text=True)
+    return {
+        int(size): path
+        for path, _, size, *_ in map(str.split, output.splitlines())
+    }
 
 
 def paths_by_size() -> dict[int, str]:
@@ -61,6 +79,11 @@ def paths_by_size() -> dict[int, str]:
             int(size): rf"\\.\PhysicalDrive{number}"
             for number, size in (line.split() for line in output.splitlines())
         }
+    if platform.system() == "FreeBSD":
+        disks = subprocess.check_output(
+            ["sysctl", "-n", "kern.disks"], text=True
+        ).split()
+        return diskinfo(f"/dev/{disk}" for disk in disks)
     return {
         int((block / "size").read_text()) * 512: f"/dev/{block.name}"
         for block in Path("/sys/block").iterdir()
@@ -92,13 +115,20 @@ def find_drives() -> list[Drive]:
     paths = wait_for_drives(
         {e["size"]: e["id"] for e in entries if e["kind"] != "atapi"}
     )
-    cdrom = r"\\.\CdRom0" if platform.system() == "Windows" else "/dev/sr0"
+    namespaces = {}
+    if platform.system() == "FreeBSD":
+        # smartctl needs the controller namespace path for each CAM disk.
+        namespaces = diskinfo(Path("/dev").glob("nvme*ns*"))
+    cdrom = {"Windows": r"\\.\CdRom0", "FreeBSD": "/dev/cd0"}.get(
+        platform.system(), "/dev/sr0"
+    )
     return [
         Drive(
             id=e["id"],
             kind=e["kind"],
             path=cdrom if e["kind"] == "atapi" else paths[e["size"]],
             expect=e["expect"],
+            smartctl_path=namespaces.get(e["size"]),
         )
         for e in entries
     ]

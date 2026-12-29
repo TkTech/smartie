@@ -18,7 +18,12 @@ from smartie.scsi.structures import OperationCode
 
 
 class PassThrough16(Command[T]):
-    """Pack ATA registers, inferring transfer flags from the protocol and data."""
+    """Pack ATA registers, inferring transfer flags from the protocol and data.
+
+    For READ and WRITE FPDMA QUEUED, use ``protocol=Protocol.FPDMA`` and pass
+    the count in ``sectors``. SMARTie writes it to the Features register and
+    sets EXTEND.
+    """
 
     def __init__(
         self,
@@ -38,12 +43,27 @@ class PassThrough16(Command[T]):
         protocol = Protocol(protocol)
         uint(sectors, 16, "sectors")
         transfer_size = sectors * uint(sector_size, 32, "sector_size")
-        if protocol in (Protocol.PIO_DATA_IN, Protocol.UDMA_DATA_IN):
+        fpdma = protocol == Protocol.FPDMA
+        queued_read = fpdma and command == Opcode.READ_FPDMA_QUEUED
+        queued_write = fpdma and command == Opcode.WRITE_FPDMA_QUEUED
+        queued = queued_read or queued_write
+        if queued:
+            if features not in (0, sectors):
+                raise ValueError("FPDMA features must match the sector count")
+            features = sectors
+            device |= 0x40
+        if queued_read or protocol in (
+            Protocol.PIO_DATA_IN,
+            Protocol.UDMA_DATA_IN,
+        ):
             if write is not None:
                 raise ValueError("Data-in protocols cannot write")
             if read is None:
                 read = transfer_size
-        elif protocol in (Protocol.PIO_DATA_OUT, Protocol.UDMA_DATA_OUT):
+        elif queued_write or protocol in (
+            Protocol.PIO_DATA_OUT,
+            Protocol.UDMA_DATA_OUT,
+        ):
             if write is None:
                 raise ValueError("Data-out protocols require write")
         elif protocol == Protocol.NON_DATA and (
@@ -54,23 +74,28 @@ class PassThrough16(Command[T]):
         transfer = read is not None or write is not None
         if transfer and not sectors:
             raise ValueError("Specify the sector count for a data transfer")
+        length = (
+            CommandFlags.Length.IN_FEATURE
+            if queued
+            else CommandFlags.Length.IN_SECTOR_COUNT
+        )
         cdb = Command16(
             operation_code=OperationCode.COMMAND_16,
             protocol=protocol,
             command=uint(command, 8, "command"),
             features=uint(features, 16, "features"),
-            sector_count=sectors,
+            sector_count=0 if queued else sectors,
             lba=uint(lba, 48, "lba"),
             device=uint(device, 8, "device"),
             flags=CommandFlags(
-                t_length=CommandFlags.Length.IN_SECTOR_COUNT if transfer else 0,
+                t_length=length if transfer else 0,
                 byt_blok=transfer,
                 t_dir=read is not None,
                 t_type=transfer and sector_size != 512,
                 ck_cond=ck_cond,
             ),
         )
-        extended = cdb.extend or features > 255 or sectors > 255
+        extended = fpdma or cdb.extend or features > 255 or sectors > 255
         if extended and extend is False:
             raise ValueError("Register values require EXTEND")
         cdb.extend = extended or bool(extend)

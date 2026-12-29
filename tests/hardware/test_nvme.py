@@ -97,7 +97,7 @@ def test_namespace_id(nvme):
 
 def test_admin_timeout(nvme):
     with nvme.open() as device:
-        if WINDOWS:
+        if platform.system() != "Linux":
             with pytest.raises(NotImplementedError):
                 device.execute(IdentifyController(), timeout=5000)
         else:

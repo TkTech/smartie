@@ -21,6 +21,12 @@ In either case, use ``with`` to open the device and close it automatically.
     On Windows, :func:`smartie.open` probes the bus type and can raise
     ``OSError`` before you enter the context.
 
+.. note::
+
+    On FreeBSD, use CAM device paths such as ``/dev/ada0`` for ATA,
+    ``/dev/da0`` for SCSI and ``/dev/nda0`` for NVMe. Opening a
+    ``/dev/pass*`` path probes the protocol immediately.
+
 Device properties
 -----------------
 

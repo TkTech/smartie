@@ -29,6 +29,8 @@ class Opcode(enum.IntEnum):
     The possible values for `Command16.command`.
     """
 
+    READ_FPDMA_QUEUED = 0x60
+    WRITE_FPDMA_QUEUED = 0x61
     SMART = 0xB0
     IDENTIFY = 0xEC
 

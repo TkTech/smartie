@@ -5,7 +5,7 @@ import pytest
 
 OPTIONS: dict[str, dict[str, Any]] = {
     "--vm": {
-        "choices": ["linux", "windows"],
+        "choices": ["linux", "windows", "freebsd"],
         "default": "linux",
         "help": "guest OS for the emulated drives (default: linux)",
     },
@@ -50,6 +50,11 @@ def pytest_cmdline_main(config):
     for name, kwargs in OPTIONS.items():
         parser.add_argument(name, **kwargs)
     _, guest_args = parser.parse_known_args(config.invocation_params.args)
+
+    if options.vm == "freebsd":
+        from tests.vm import freebsd
+
+        return freebsd.run(guest_args, options.vm_timeout)
 
     if options.vm == "windows":
         from tests.vm import windows

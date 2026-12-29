@@ -45,6 +45,15 @@ class NVMeResponse(Response[T]):
         ):
             self.error = NVMeError(self)
 
+    def _complete_admin(self, data):
+        # Neither Linux nor FreeBSD supplies an NVMe residual count.
+        command = self.command
+        assert isinstance(command, AdminCommand)
+        known = self and command.expected_length == command.length
+        self._complete(
+            data, command.length if known or not command.length else None
+        )
+
 
 class NVMeDevice(Device[AdminCommand]):
     _command_type = AdminCommand

@@ -14,6 +14,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: POSIX :: BSD :: FreeBSD",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -54,7 +55,7 @@ pythonpath = ["."]
 line-length = 80
 
 [tool.pyrefly]
-python-platform = ["linux", "win32"]
+python-platform = ["linux", "win32", "freebsd"]
 python-version = "3.14"
 
 [build-system]
