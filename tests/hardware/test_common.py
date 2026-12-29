@@ -1,3 +1,4 @@
+import ctypes
 import errno
 import json
 import os
@@ -8,6 +9,7 @@ import sys
 import pytest
 
 from smartie.device import get_all_devices, get_device
+from smartie.scsi.structures import DeviceType
 
 linux_only = pytest.mark.skipif(
     platform.system() != "Linux", reason="only applies to Linux"
@@ -91,6 +93,22 @@ def test_missing_device():
             pass
 
 
+@pytest.mark.skipif(
+    platform.system() != "Windows", reason="Windows drive letters"
+)
+def test_empty_cdrom_by_letter():
+    (root,) = (
+        path
+        for path in os.listdrives()
+        if ctypes.windll.kernel32.GetDriveTypeW(path) == 5
+        and not os.path.exists(path)
+    )
+    with get_device(root[:2]) as device:
+        assert device.device_type == DeviceType.CDROM
+        assert device.model == "QEMU CD-ROM"
+        assert device.smart_table == {}
+
+
 @linux_only
 @pytest.mark.parametrize("path", ["/dev/null", "nvme"])
 def test_not_a_drive(path, tmp_path):
@@ -118,6 +136,10 @@ def test_without_root(drive):
 def test_cli_lists_every_drive(drives):
     listed = {d["path"]: d for d in json.loads(smartie("api", "list"))}
     output = smartie("enumerate")
+    if platform.system() == "Windows":
+        (empty,) = (d for d in listed.values() if d["model"] == "QEMU CD-ROM")
+        assert empty["temperature"] is None
+        assert empty["path"] in output
     for drive in drives:
         if drive.kind != "atapi":
             assert listed[drive.path]["model"]

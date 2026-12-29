@@ -1,4 +1,5 @@
 import ctypes
+import re
 from ctypes import wintypes
 from functools import cache
 
@@ -58,8 +59,12 @@ class WindowsDevice(Device):
         if self.fd is not None:
             raise IOError("Device is already open.")
 
+        path = self.path
+        if re.fullmatch(r"[A-Za-z]:", path):
+            path = rf"\\.\{path}"
+
         handle = get_kernel32().CreateFileW(
-            self.path,
+            path,
             self.access,
             0x01 | 0x02,  # FILE_SHARE_READ | FILE_SHARE_WRITE
             None,

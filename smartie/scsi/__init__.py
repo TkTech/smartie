@@ -183,7 +183,10 @@ class SCSIDevice(Device, abc.ABC):
         try:
             return self.identify()[0]
         except SenseError as e:
-            if e.error_code != SenseKey.ILLEGAL_REQUEST:
+            if (
+                e.error_code != SenseKey.ILLEGAL_REQUEST
+                and not e.medium_not_present
+            ):
                 raise
             return IdentifyResponse()
 
@@ -297,12 +300,12 @@ class SCSIDevice(Device, abc.ABC):
         try:
             thresholds, _ = self.smart_thresholds()
         except SenseError as e:
-            if e.error_code not in (
+            if e.medium_not_present or e.error_code in (
                 SenseKey.ILLEGAL_REQUEST,
                 SenseKey.ABORTED_COMMAND,
             ):
-                raise
-            return {}
+                return {}
+            raise
 
         drive_entry = get_drive_entry(self.get_filters())
 

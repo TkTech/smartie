@@ -1,8 +1,19 @@
+from smartie.scsi.structures import SenseKey
+
+
 class SenseError(Exception):
     def __init__(self, error_code: int, *, sense=None):
         super().__init__()
         self.error_code = error_code
         self.sense = sense
+
+    @property
+    def medium_not_present(self) -> bool:
+        return (
+            self.error_code == SenseKey.NOT_READY
+            and self.sense is not None
+            and self.sense.additional_sense_code == 0x3A
+        )
 
     @property
     def error_msg(self) -> str:

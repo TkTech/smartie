@@ -113,6 +113,7 @@ class SenseErrorCode(enum.IntEnum):
 class SenseKey(enum.IntEnum):
     NO_SENSE = 0x00
     RECOVERED_ERROR = 0x01
+    NOT_READY = 0x02
     ILLEGAL_REQUEST = 0x05
     ABORTED_COMMAND = 0x0B
     COMPLETED = 0x0F
