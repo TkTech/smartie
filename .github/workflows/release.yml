@@ -24,11 +24,8 @@ jobs:
 
   docs:
     needs: publish
-    runs-on: ubuntu-latest
     permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: make docs
-      - run: uv run ghp-import -f -n -p docs/_build/html
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
