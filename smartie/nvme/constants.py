@@ -2,6 +2,8 @@
 Constants used when working with NVMe devices.
 """
 
+from __future__ import annotations
+
 #: The known possible status field values for an NVMe command.
 NVMe_STATUS_FIELD: dict[tuple[int, int], str] = {
     (
@@ -390,7 +392,7 @@ NVMe_STATUS_FIELD: dict[tuple[int, int], str] = {
     (
         0x02,
         0x80,
-    ): ("Write Fault: The write data could not be committed to the" " media."),
+    ): ("Write Fault: The write data could not be committed to the media."),
     (
         0x02,
         0x81,

@@ -1,13 +1,3 @@
-*.pyc
-*.pyd
-venv
-.eggs
-cython_debug/*
-build/
-_build/
-*.egg-info
-*.so
-bin/
-*.idea/
-.dcignore
+__pycache__
 docs/_build
+uv.lock

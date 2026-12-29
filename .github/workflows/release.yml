@@ -1,58 +1,34 @@
-on:
-  release:
-    types:
-      - published
-
 name: Release
 
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.14"
+
 jobs:
-
-  sdist:
-    name: Creating source release & pure wheel
-
+  publish:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4.1.6
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make lint
+      - run: uv build
+      - run: uv publish
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
 
-    - name: Set up Python
-      uses: actions/setup-python@v5.1.0
-      with:
-        python-version: "3.11"
-
-    - name: Install uv
-      run: pip install uv
-
-    - name: Publishing
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
-      run: |
-        uv build
-        uvx twine upload dist/*
-
-  build_documentation:
-      name: Building & uploading documentation.
-      needs: [sdist]
-      runs-on: ubuntu-latest
-      steps:
-      - uses: actions/checkout@v2
-
-      - name: Setting up Python
-        uses: actions/setup-python@v4
-        with:
-          python-version: "3.11"
-
-      - name: Installing uv
-        run: pip install uv
-
-      - name: Installing Package
-        run: uv sync --all-extras
-
-      - name: Building documentation
-        run: |
-          cd docs && uv run make clean html
-
-      - name: Publishing documentation
-        run: |
-          uv run ghp-import -f -n -p docs/_build/html
+  docs:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make docs
+      - run: uv run ghp-import -f -n -p docs/_build/html

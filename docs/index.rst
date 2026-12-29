@@ -36,91 +36,42 @@ If you want the CLI, you can install it with:
 Example Usage
 -------------
 
-The high-level interface is designed to be simple and easy to use. For example,
-to get the model, serial, and temperature of all devices:
+Use the :doc:`high-level API <guide/high_level>` to read the model, serial
+number and temperature of each drive.
 
 .. code-block:: python
+
+    from smartie.device import get_all_devices
 
     for device in get_all_devices():
         with device:
             print(device.model, device.serial, device.temperature)
 
 
-The low-level interface is by necessity more complex, but it provides a way to
-send raw SCSI/ATA commands to devices. For example, to get the raw SMART data
-from a device:
+Use the :doc:`low-level API <guide/low_level>` to issue a specific command:
 
 .. code-block:: python
 
-  import ctypes
+    import smartie
+    from smartie import nvme
 
-  from smartie.scsi import structures
-  from smartie.device import get_device
-
-  with get_device('\\\\.\\PhysicalDrive0') as device:
-      # The structure that will be populated with the response.
-      inquiry = structures.InquiryResponse()
-
-      response = device.issue_command(
-          structures.Direction.FROM,
-          structures.InquiryCommand(
-              operation_code=structures.OperationCode.INQUIRY,
-              allocation_length=ctypes.sizeof(inquiry)
-          ),
-          inquiry
-      )
-
-      if response:
-        print(inquiry.product_identification)
-
-
-... or to get the raw NVMe Identify data from a device:
-
-.. code-block:: python
-
-  import ctypes
-
-  from smartie.nvme import structures
-  from smartie.device import get_device
-
-  with get_device('/dev/nvme0') as device:
-      # The structure that will be populated with the response.
-      data = structures.NVMeIdentifyResponse()
-      device.issue_admin_command(
-          structures.NVMeAdminCommand(
-              opcode=structures.NVMeAdminCommands.IDENTIFY,
-              addr=ctypes.addressof(data),
-              data_len=ctypes.sizeof(data),
-              cdw10=1
-          )
-      )
-      print(data.model_number)
-
-
+    with smartie.open("/dev/nvme0") as device:
+        response = device.execute(nvme.IdentifyController())
+        print(bytes(response.data.model_number).decode().strip())
 
 
 Supported Platforms
 -------------------
 
-.. list-table::
-   :header-rows: 1
-
-   * - OS
-     - Device Discovery
-     - SCSI/ATA Supported
-     - NVMe Supported
-   * - Linux
-     - Yes
-     - Yes
-     - Yes
-   * - Windows
-     - Yes
-     - Yes
-     - In-progress
-   * - OS X
-     - Yes
-     - In-progress
-     - N/A
++---------+------------------+--------------------+----------------+
+| OS      | Device Discovery | SCSI/ATA Supported | NVMe Supported |
++=========+==================+====================+================+
+| Linux   | Yes              | Yes                | Yes            |
++---------+------------------+--------------------+----------------+
+| Windows | Yes              | Yes                | Yes            |
++---------+------------------+--------------------+----------------+
+| OS X    | No hardware available to developer :(                  |
++---------+------------------+--------------------+----------------+
 
 
 .. toctree::
@@ -128,8 +79,8 @@ Supported Platforms
    :maxdepth: 4
    :caption: Contents:
 
-   guide/discovery
    guide/high_level
    guide/low_level
    guide/cli
    smartie
+   development

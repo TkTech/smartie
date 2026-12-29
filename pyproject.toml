@@ -1,24 +1,25 @@
 [project]
 name = "smartie"
-version = "4.0.4"
+version = "5.0.0"
 description = "A pure-python S.M.A.R.T library."
 authors = [
     { name = "Tyler Kennedy", email = "tk@tkte.ch" }
 ]
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 dependencies = []
 keywords = ["sensors", "smart", "hardware", "monitor"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",
-    "Operating System :: MacOS :: MacOS X",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Intended Audience :: Developers",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10"
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 
 [project.urls]
@@ -34,17 +35,28 @@ cli = [
 smartie = "smartie.cli:cli"
 
 [dependency-groups]
+test = ["pytest>=8.3.3"]
 dev = [
-    "bump2version>=1.0.1",
+    "pyrefly==1.5.3",
+    "ruff==0.17.8",
     "furo>=2024.8.6",
-    "pytest>=8.3.3",
-    "pytest-mock>=3.14.0",
+    {include-group = "test"},
     "sphinx>=7.1.2",
     "ghp-import>=2.1.0",
 ]
+vm = [
+    "pycdlib>=1.14.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 80
+
+[tool.pyrefly]
+python-platform = ["linux", "win32"]
+python-version = "3.14"
 
 [build-system]
 requires = ["hatchling"]
