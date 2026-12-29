@@ -2,7 +2,7 @@ import ctypes
 from typing import Union
 
 from smartie.scsi import SCSIDevice, SCSIResponse
-from smartie.platforms.win32 import get_kernel32
+from smartie.platforms.win32 import WindowsDevice, get_kernel32
 from smartie.scsi.structures import (
     Direction,
     IOCTL_SCSI_PASS_THROUGH_DIRECT,
@@ -11,34 +11,8 @@ from smartie.scsi.structures import (
 )
 
 
-class WindowsSCSIDevice(SCSIDevice):
-    def __enter__(self):
-        if self.fd is not None:
-            raise IOError("Device is already open.")
-
-        # We can't use the normal approach to opening a file on Windows, as
-        # various Python APIs can't handle a device opened without specific
-        # flags, see (https://bugs.python.org/issue37074)
-        self.fd = get_kernel32().CreateFileW(
-            self.path,
-            0x80000000 | 0x40000000,  # GENERIC_READ | GENERIC_WRITE
-            0x00000001,  # FILE_SHARE_READ
-            None,
-            0x00000003,  # OPEN_EXISTING
-            0x00000080,  # FILE_ATTRIBUTE_NORMAL,
-            None,
-        )
-
-        if self.fd == -1:
-            raise ctypes.WinError(ctypes.get_last_error())
-
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if self.fd is not None:
-            get_kernel32().CloseHandle(self.fd)
-            self.fd = None
-        return False
+class WindowsSCSIDevice(WindowsDevice, SCSIDevice):
+    access = 0x80000000 | 0x40000000  # GENERIC_READ | GENERIC_WRITE
 
     def issue_command(
         self,

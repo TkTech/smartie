@@ -13,6 +13,7 @@ Submodules
    :maxdepth: 2
 
    smartie.nvme.linux
+   smartie.nvme.windows
    smartie.nvme.structures
    smartie.nvme.errors
    smartie.nvme.constants

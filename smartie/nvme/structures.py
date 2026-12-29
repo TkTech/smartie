@@ -16,6 +16,7 @@ IOCTL_NVMe_ADMIN_CMD = 0xC0484E41
 class NVMeAdminCommands(enum.IntEnum):
     GET_LOG_PAGE = 0x02
     IDENTIFY = 0x06
+    GET_FEATURES = 0x0A
 
 
 class NVMeAdminCommand(ctypes.Structure):
@@ -123,28 +124,7 @@ class SMARTPageResponse(ctypes.Structure):
     ]
 
 
-## Bellow structures are used by windows nvme command ##
-class StoragePropertyQuery(ctypes.Structure):
-    """
-    StoragePropertyQuery structure.
-
-    From https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-storage_property_query
-    """
-
-    _pack_ = 1
-    _fields_ = [
-        ("PropertyId", ctypes.c_uint32),
-        ("QueryType", ctypes.c_uint32),
-    ]
-
-
 class StorageProtocolSpecificData(ctypes.Structure):
-    """
-    StoragePropertyQuery structure. structure.
-
-    https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-storage_protocol_specific_data
-    """
-    _pack_ = 1
     _fields_ = [
         ("ProtocolType", ctypes.c_uint32),
         ("DataType", ctypes.c_uint32),
@@ -159,34 +139,9 @@ class StorageProtocolSpecificData(ctypes.Structure):
     ]
 
 
-class NVMeSpecificDataQueryHeader(ctypes.Structure):
-    _pack_ = 1
+class StorageProtocolDataDescriptor(ctypes.Structure):
     _fields_ = [
-        ("storage_property_query", StoragePropertyQuery),
-        ("storage_protocol_specific_data", StorageProtocolSpecificData),
+        ("Version", ctypes.c_uint32),
+        ("Size", ctypes.c_uint32),
+        ("ProtocolSpecificData", StorageProtocolSpecificData),
     ]
-
-
-def GetNVMeSpecificDataQueryWithData(data_length):
-    class Query(ctypes.Structure):
-        _pack_ = 1
-        _fields_ = [
-            ("command_header", NVMeSpecificDataQueryHeader),
-            ("data", ctypes.c_ubyte * data_length),
-        ]
-    return Query
-
-
-class STORAGE_PROTOCOL_DATA_DESCRIPTOR(ctypes.Structure):
-    _fields_ = [
-        ('Version', ctypes.c_uint32),
-        ('Size', ctypes.c_uint32),
-        ('storage_protocol_specific_data', StorageProtocolSpecificData),
-    ]
-    _pack_ = 1
-
-
-class BytesReturnedStruc(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [("return_bytes", ctypes.c_uint32),]
-

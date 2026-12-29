@@ -4,7 +4,7 @@ import sys
 import ctypes
 from dataclasses import dataclass
 from abc import abstractmethod
-from typing import Optional, Tuple, Union, Any
+from typing import Optional, Tuple, Any
 
 from smartie.device import Device
 from smartie.nvme.errors import NVMeStatusFieldError
@@ -36,22 +36,14 @@ class NVMeResponse:
 
     #: Whether the command succeeded. If None, the status is unknown.
     succeeded: Optional[bool]
-    #: The Command Specific value returned by the device.
-    #: The value maybe either of command error information or
-    #: the wanted value return by no data transfer command
+    #: Command-specific result from completion DWORD 0.
     command_spec: Optional[int]
-    #: The status field data returned by the device.
+    #: Windows storage queries do not expose the NVMe status field.
     status_field: Optional[NVMeCQEStatusField]
-    #: The command issued to the device.
-    command: Any
-    #: The actual number of bytes transferred.
-    #: In Linux, just keep aligned with SCSIResponse. Not used for now.
+    command: NVMeAdminCommand
+    #: Payload size, excluding any platform header.
     bytes_transferred: Optional[int]
-
-    #: The platform-specific header that was used to issue the command.
-    #: For example this may be an :class:`SCSIPassThroughDirectWithBuffer` on
-    #: Windows.
-    #: In Linux, just keep aligned with SCSIResponse. Not used for now.
+    #: The returned storage protocol descriptor on Windows.
     platform_header: Any
 
     def __bool__(self):

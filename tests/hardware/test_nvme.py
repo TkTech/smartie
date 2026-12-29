@@ -1,12 +1,16 @@
 import ctypes
+import platform
 
 import pytest
 
 from smartie.nvme.errors import NVMeStatusFieldError
-from smartie.nvme.structures import NVMeAdminCommand, SMARTPageResponse
-from tests.hardware import NO_WINDOWS_NVME
+from smartie.nvme.structures import (
+    NVMeAdminCommand,
+    NVMeAdminCommands,
+    SMARTPageResponse,
+)
 
-pytestmark = NO_WINDOWS_NVME
+WINDOWS = platform.system() == "Windows"
 
 
 def test_smart_matches_smartctl(nvme):
@@ -33,15 +37,22 @@ def test_smart_matches_smartctl(nvme):
 
 def test_critical_warning(nvme):
     with nvme.open() as device:
-        smart, _ = device.smart()
+        smart, response = device.smart()
+    assert response.succeeded
+    if WINDOWS:
+        assert response.status_field is None
+        assert response.bytes_transferred == ctypes.sizeof(smart)
     assert bytes(smart.critical_warning)[0] == nvme.expect["critical_warning"]
 
 
 def test_unsupported_log_page(nvme):
+    expected = OSError if WINDOWS else NVMeStatusFieldError
     with nvme.open() as device:
-        with pytest.raises(NVMeStatusFieldError) as error:
-            # Reserved log page.
+        with pytest.raises(expected) as error:
             device.read_log_page(0x6F, SMARTPageResponse())
+    if WINDOWS:
+        assert error.value.winerror == 1117  # ERROR_IO_DEVICE
+        return
     # Invalid Log Page, or Invalid Field in Command.
     assert (error.value.status_code_type, error.value.status_code) in (
         (1, 0x09),
@@ -50,18 +61,23 @@ def test_unsupported_log_page(nvme):
 
 
 def test_result_is_not_the_status(nvme):
-    # Get Features returns data in DW0 even on success.
+    # Windows rejects Number of Queues, so read Temperature Threshold there.
+    command = NVMeAdminCommand(
+        opcode=NVMeAdminCommands.GET_FEATURES, cdw10=0x04 if WINDOWS else 0x07
+    )
     with nvme.open() as device:
-        response = device.issue_admin_command(
-            # Number of Queues, which is a pair of 16-bit counts.
-            NVMeAdminCommand(opcode=0x0A, cdw10=0x07)
-        )
+        response = device.issue_admin_command(command)
     assert response.succeeded
-    assert response.command_spec > 0xFFFF
+    assert response.command is command
+    if WINDOWS:
+        assert response.command_spec == 343  # QEMU default, in Kelvin
+    else:
+        assert response.command_spec > 0xFFFF
 
 
 def test_identify_size(nvme):
     with nvme.open() as device:
-        identify, _ = device.identify()
+        identify, response = device.identify()
+    assert response.succeeded
     assert ctypes.sizeof(identify) == 4096
     assert identify.vendor_id != 0
