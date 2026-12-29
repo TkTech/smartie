@@ -260,7 +260,7 @@ class CommandFlags(ctypes.Structure):
     ]
 
 
-class Command12(ctypes.Structure):
+class Command12(ctypes.BigEndianStructure):
     """
     A 12-byte SCSI/ATA passthrough command.
 
@@ -273,9 +273,9 @@ class Command12(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("operation_code", ctypes.c_ubyte),
-        ("reserved_1", ctypes.c_ubyte, 1),
-        ("protocol", ctypes.c_ubyte, 4),
         ("multiple_count", ctypes.c_ubyte, 3),
+        ("protocol", ctypes.c_ubyte, 4),
+        ("reserved_1", ctypes.c_ubyte, 1),
         ("flags", CommandFlags),
         ("features", ctypes.c_ubyte),
         ("sector_count", ctypes.c_ubyte),
@@ -289,13 +289,12 @@ class Command12(ctypes.Structure):
     ]
 
     @property
-    def lba(self):
+    def lba(self) -> int:
         return self.lba_low | (self.lba_mid << 8) | (self.lba_high << 16)
 
     @lba.setter
     def lba(self, lba: int):
-        self.lba_low, self.lba_mid, self.lba_high = \
-            lba.to_bytes(3, byteorder="little")
+        self.lba_low, self.lba_mid, self.lba_high = lba.to_bytes(3, "little")
 
 
 class Command16(ctypes.BigEndianStructure):
@@ -311,9 +310,9 @@ class Command16(ctypes.BigEndianStructure):
     _pack_ = 1
     _fields_ = [
         ("operation_code", ctypes.c_ubyte),
-        ("extend", ctypes.c_ubyte, 1),
-        ("protocol", ctypes.c_ubyte, 4),
         ("multiple_count", ctypes.c_ubyte, 3),
+        ("protocol", ctypes.c_ubyte, 4),
+        ("extend", ctypes.c_ubyte, 1),
         ("flags", CommandFlags),
         ("features", ctypes.c_ushort),
         ("sector_count", ctypes.c_ushort),
@@ -329,21 +328,32 @@ class Command16(ctypes.BigEndianStructure):
     ]
 
     @property
-    def lba(self):
+    def lba(self) -> int:
         lba = self.lba_low | (self.lba_mid << 8) | (self.lba_high << 16)
         if not self.extend:
             return lba
-        lba = lba | (self.lba_high_low << 24) | (self.lba_high_mid << 32) | \
-            (self.lba_high_high << 40)
-        return lba
+        return (
+            lba
+            | (self.lba_high_low << 24)
+            | (self.lba_high_mid << 32)
+            | (self.lba_high_high << 40)
+        )
 
     @lba.setter
     def lba(self, lba: int):
-        self.lba_low, self.lba_mid, self.lba_high, \
-        self.lba_high_low, self.lba_high_mid, self.lba_high_high = \
-            lba.to_bytes(6, byteorder="little")
-
+        (
+            self.lba_low,
+            self.lba_mid,
+            self.lba_high,
+            self.lba_high_low,
+            self.lba_high_mid,
+            self.lba_high_high,
+        ) = lba.to_bytes(6, "little")
         self.extend = lba > 0xFFFFFF
+
+    def set_lba(self, lba: int) -> "Command16":
+        self.lba = lba
+        return self
 
 
 class SGIOHeader(ctypes.Structure):
