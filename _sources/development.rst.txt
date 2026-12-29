@@ -1,0 +1,22 @@
+Development
+===========
+
+Testing with QEMU
+-----------------
+
+All tests run in QEMU. Install ``smartmontools`` for the default Linux guest
+or ``qemu-img`` for Windows.
+
+.. code-block:: bash
+
+    uv run pytest
+    uv run --group vm pytest --vm windows
+
+See ``uv run pytest --help`` for options.
+
+Releases
+--------
+
+Use ``uv version --bump patch``, ``minor`` or ``major`` to update
+``pyproject.toml``. Commit and tag the change separately. Publishing the
+GitHub release uploads the package to PyPI and builds the documentation.
