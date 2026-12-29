@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from smartie.device import get_device
+import smartie
 
 KINDS = ("nvme", "ata", "atapi", "scsi")
 
@@ -22,7 +22,7 @@ class Drive:
     expect: Dict[str, Any]
 
     def open(self):
-        return get_device(self.path)
+        return smartie.open(self.path)
 
     @cached_property
     def smartctl(self) -> Dict[str, Any]:

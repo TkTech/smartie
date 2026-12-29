@@ -9,6 +9,7 @@ class c_uint128(ctypes.Structure):  # noqa
     Utility shim to make it easier to work with 128-bit integers.
     """
 
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [("low", ctypes.c_uint64), ("high", ctypes.c_uint64)]
 
@@ -64,32 +65,6 @@ def embed_bytes(data: bytes, *, indent=0, char="    ", max_width=80) -> str:
         for row in grouper_it(line_length // 6, data)
     )
     return f"{prefix}bytearray([\n{lines}\n{prefix}])"
-
-
-def pprint_structure(s: ctypes.Structure):
-    """
-    Debugging utility method to pretty-print a `ctypes.Structure`.
-    """
-    offset = 0
-
-    for field in s._fields_:  # noqa
-        if len(field) == 3:
-            # Found a bitfield.
-            name, type_, bitcount = field
-        else:
-            name, type_ = field
-            bitcount = ctypes.sizeof(type_) * 8
-
-        value = getattr(s, name)
-        if isinstance(value, ctypes.Array):
-            print(
-                f"{name}[{offset}:{offset + bitcount}] = {bytes(value)[:15]!r}"
-                f" ({len(value)} bytes)"
-            )
-            print(embed_bytes(bytes(value)))
-        else:
-            print(f"{name}[{offset}:{offset + bitcount}] = {value!r}")
-        offset += bitcount
 
 
 def structure_to_dict(s: ctypes.Structure) -> Dict[str, Any]:

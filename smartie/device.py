@@ -1,42 +1,131 @@
-"""
-High-level abstractions for enumerating devices and getting basic device
-information.
-"""
+"""Device discovery and command execution."""
 
-import abc
-import itertools
-import ctypes
-import platform
-import os
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Iterable, List, Optional, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Generic,
+    Iterable,
+    List,
+    Literal,
+    Optional,
+    TypeVar,
+    Union,
+    overload,
+)
+
+from smartie import platforms
+from smartie.commands import Command, Response, T, uint
+
+if TYPE_CHECKING:
+    from smartie import nvme, scsi
 
 
-class Device(abc.ABC):
-    """
-    A Device represents a high-level abstraction over a system block
-    device.
+D = TypeVar("D", bound="Device")
+C = TypeVar("C", bound=Command)
 
 
-    .. note::
+class Device(ABC, Generic[C]):
+    """A device handle. Use ``with smartie.open(path) as device:`` to open it."""
 
-        Typically, an end user will never instantiate a Device directly, but
-        instead use the :meth:`get_device()` function to get a `Device`
-        instance for a given path. This function will automatically determine
-        the correct subclass to use based on the platform and device type.
+    fd: Optional[int] = None
+    _command_type: type
+    _response_type: type
 
-    :param path: The filesystem path to the device (such as /dev/sda).
-    """
-
-    path: str
-    fd: Optional[int]
-
-    def __init__(self, path: Union[Path, str]):
+    def __init__(self, path: Union[Path, str], backend=None):
         self.path = str(path)
-        self.fd = None
+        self._backend = (
+            backend if backend is not None else platforms.get_backend()
+        )
 
     def __repr__(self):
         return f"{self.__class__.__name__}(path={self.path!r})"
+
+    def __enter__(self: D) -> D:
+        if self.fd is not None:
+            raise OSError("Device is already open")
+        self.fd = self._backend.open(self.path, self._command_type)
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self.fd is not None:
+            fd, self.fd = self.fd, None
+            self._backend.close(fd)
+
+    @overload
+    def execute(
+        self: Device[scsi.Command],
+        command: scsi.Command[T],
+        *,
+        check: Literal[True] = True,
+        timeout: Optional[int] = None,
+    ) -> scsi.SCSIResponse[T]: ...
+
+    @overload
+    def execute(
+        self: Device[nvme.AdminCommand],
+        command: nvme.AdminCommand[T],
+        *,
+        check: Literal[True] = True,
+        timeout: Optional[int] = None,
+    ) -> nvme.NVMeResponse[T]: ...
+
+    @overload
+    def execute(
+        self: Device[scsi.Command],
+        command: scsi.Command[T],
+        *,
+        check: bool,
+        timeout: Optional[int] = None,
+    ) -> Union[scsi.SCSIResponse[T], scsi.SCSIResponse[None]]: ...
+
+    @overload
+    def execute(
+        self: Device[nvme.AdminCommand],
+        command: nvme.AdminCommand[T],
+        *,
+        check: bool,
+        timeout: Optional[int] = None,
+    ) -> Union[nvme.NVMeResponse[T], nvme.NVMeResponse[None]]: ...
+
+    def execute(
+        self,
+        command: Command[T],
+        *,
+        check: bool = True,
+        timeout: Optional[int] = None,
+    ) -> Response[Any]:
+        """Submit a command with an optional timeout in milliseconds.
+
+        Pass check=False to inspect a failure through the response.
+        """
+        if not isinstance(command, self._command_type):
+            raise TypeError(
+                f"{type(command).__name__} cannot run on {type(self).__name__}"
+            )
+        if self.fd is None:
+            raise OSError("Device is not open")
+        if timeout is not None:
+            uint(timeout, 32, "timeout")
+        try:
+            response = self._execute(command, timeout)
+        except OSError as error:
+            if error.filename is None and error.errno is not None:
+                error.filename = self.path
+            if check:
+                raise
+            response = self._response_type(
+                command, error=error.with_traceback(None)
+            )
+        if check:
+            response.raise_for_status()
+        return response
+
+    @abstractmethod
+    def _execute(self, command, timeout): ...
 
     @property
     def model(self) -> Optional[str]:
@@ -73,146 +162,24 @@ class Device(abc.ABC):
         """
         return []
 
-    @abc.abstractmethod
-    def __enter__(self):
-        pass
-
-    @abc.abstractmethod
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        pass
-
 
 def get_device(path: Union[Path, str]) -> Device:
+    """Select the device protocol for a path.
+
+    .. note::
+
+        On Windows, the bus probe can raise ``OSError`` before you enter
+        the context.
     """
-    Returns a Device instance for the given path. This is a convenience
-    function for the Device constructor which tries to automatically
-    determine the correct subclass to use.
+    from smartie.nvme import NVMeDevice
+    from smartie.scsi import SCSIDevice
 
-    .. code-block:: python
-
-        with get_device("/dev/sda") as device:
-            print(device.model, device.serial)
-
-    :param path: The filesystem path to the device (such as /dev/sda).
-    """
-    # Remember, we always need to use delayed imports here as these imports
-    # depend on the platform and may import things that aren't available on
-    # all platforms.
-    system = platform.system()
-    if system == "Windows":
-        from smartie.nvme.windows import WindowsNVMeDevice
-        from smartie.platforms.win32 import WindowsDevice
-        from smartie.scsi.windows import WindowsSCSIDevice
-
-        with WindowsDevice(path) as device:
-            if device.is_nvme():
-                return WindowsNVMeDevice(path)
-        return WindowsSCSIDevice(path)
-    elif system == "Linux":
-        from smartie.nvme.linux import LinuxNVMeDevice
-        from smartie.scsi.linux import LinuxSCSIDevice
-
-        if "nvme" in str(path):
-            return LinuxNVMeDevice(path)
-        return LinuxSCSIDevice(path)
-    else:
-        raise NotImplementedError("Device not implemented for this platform.")
+    backend = platforms.get_backend()
+    cls = NVMeDevice if backend.is_nvme(str(path)) else SCSIDevice
+    return cls(path, backend)
 
 
 def get_all_devices() -> Iterable[Device]:
-    """
-    Yields all the devices detected on the host.
-
-    .. code-block:: python
-
-        for device in get_all_devices():
-            with device:
-                print(device.model, device.serial)
-    """
-    system = platform.system()
-    if system == "Linux":
-        # There's gotta be a better way of doing this, but I haven't found
-        # it yet. We could ask udisk via dbus, or look at /dev/disks/*,
-        # but the below gimmick works on the latest beta kernels and the
-        # oldest linux kernels I could get my hands on.
-        p = Path("/sys/block")
-        if not p.exists or not p.is_dir():
-            return
-
-        for child in p.iterdir():
-            # This whitelist is guaranteed to be the cause of a headache or
-            # two, but I can't currently find a portable way of getting the
-            # device "type". We don't want to get encrypted volumes or memory
-            # disks, for example.
-            if not child.name.startswith(("sd", "nvme")):
-                continue
-
-            # In the new kernel, nvme device may has a character device like
-            # nvme0c0n1 (/sys/block/nvme0c0n1), but it is not in the directo
-            # -ry /dev/.
-            device_path = Path("/dev") / child.name
-            if os.path.exists(device_path):
-                yield get_device(device_path)
-    elif system == "Windows":
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-        devices = ctypes.create_unicode_buffer(65536)
-        # QueryDosDevice will return a list of NULL-terminated strings as a
-        # binary blob. Each string is the name of a device (usually hundreds
-        # on the typical desktop) that we may or may not care about.
-        # The function returns the number of bytes it actually wrote to
-        # `devices`.
-        bytes_written = k32.QueryDosDeviceW(
-            None, devices, ctypes.sizeof(devices)
-        )
-        if bytes_written == 0:
-            raise RuntimeError("")
-
-        i = 0
-        while i < bytes_written:
-            # Grab all the characters in the path until we get to the NULL
-            # (0x00) byte.
-            device_path = "".join(
-                itertools.takewhile(lambda c: c != "\x00", devices[i:])  # noqa
-            )
-            i += len(device_path) + 1
-            # Ignore every device that doesn't look like PhysicalDrive0, CdRom0,
-            # PhysicalDrive1, etc...
-            if device_path.startswith(("PhysicalDrive", "CdRom")):
-                # PathLib cannot be used here, there's an option CPython ticket
-                # for errors resolving device paths. This is unfortunate,
-                # it forced us to revert to a string as the base path type.
-                yield get_device(f"\\\\.\\{device_path}")
-    elif system == "Darwin":
-        from smartie.platforms.osx import iokit, cf, kCFBooleanTrue
-
-        io_iterator = ctypes.c_void_p()
-
-        query = iokit.IOServiceMatching(b"IOBlockStorageDevice")
-        cf.CFDictionaryAddValue(
-            query,
-            cf.CFStringCreateWithCString(None, b"SMART Capable", 0),
-            kCFBooleanTrue,
-        )
-
-        result = iokit.IOServiceGetMatchingServices(
-            0,
-            query,
-            ctypes.byref(io_iterator),  # kIOMasterPortDefault
-        )
-
-        if result != 0:
-            raise OSError(ctypes.get_errno())
-
-        while iokit.IOIteratorIsValid(io_iterator):
-            io_device = iokit.IOIteratorNext(io_iterator)
-            if not io_device:
-                break
-
-            name = ctypes.create_string_buffer(512)
-
-            iokit.IORegistryEntryGetPath(io_device, b"IOService", name)
-
-            yield get_device(name.value)
-    else:
-        raise NotImplementedError("platform not supported")
+    """Yield devices detected on the host."""
+    for path in platforms.paths():
+        yield get_device(path)

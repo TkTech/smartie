@@ -1,49 +1,18 @@
-"""
-This file contains the various low-level structure definitions used for sending
-and receiving NVMe commands, as well as the structures required for
-platform-specific APIs.
-"""
+"""NVMe status and response structures."""
 
 import ctypes
 import enum
 
 from smartie.structures import c_uint128
 
-#: IOCTL for NVMe Admin commands on Linux.
-IOCTL_NVMe_ADMIN_CMD = 0xC0484E41
 
-
-class NVMeAdminCommands(enum.IntEnum):
+class AdminOpcode(enum.IntEnum):
     GET_LOG_PAGE = 0x02
     IDENTIFY = 0x06
     GET_FEATURES = 0x0A
 
 
-class NVMeAdminCommand(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [
-        ("opcode", ctypes.c_ubyte),
-        ("flags", ctypes.c_ubyte),
-        ("reserved_1", ctypes.c_ushort),
-        ("nsid", ctypes.c_uint32),
-        ("cdw2", ctypes.c_uint32),
-        ("cdw3", ctypes.c_uint32),
-        ("metadata", ctypes.c_uint64),
-        ("addr", ctypes.c_uint64),
-        ("metadata_len", ctypes.c_uint32),
-        ("data_len", ctypes.c_uint32),
-        ("cdw10", ctypes.c_uint32),
-        ("cdw11", ctypes.c_uint32),
-        ("cdw12", ctypes.c_uint32),
-        ("cdw13", ctypes.c_uint32),
-        ("cdw14", ctypes.c_uint32),
-        ("cdw15", ctypes.c_uint32),
-        ("timeout_ms", ctypes.c_uint32),
-        ("result", ctypes.c_uint32),
-    ]
-
-
-class NVMeCQEStatusField(ctypes.Structure):
+class Status(ctypes.Structure):
     """
     The format of NVMe Completion Queue Entry Status Field
     """
@@ -64,13 +33,12 @@ class NVMeIdentifyResponse(ctypes.Structure):
         ("serial_number", ctypes.c_ubyte * 20),
         ("model_number", ctypes.c_ubyte * 40),
         ("firmware_revision", ctypes.c_ubyte * 8),
-        # The majority of this structure has yet to be implemented. Add fields
-        # as ya need em.
         ("unknown", ctypes.c_ubyte * 4024),
     ]
 
 
 class SMARTCriticalWarning(ctypes.Structure):
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [
         ("available_spare", ctypes.c_ubyte, 1),
@@ -91,6 +59,7 @@ class SMARTPageResponse(ctypes.Structure):
         Defined in the NVMe 1.4 specification as figure 194.
     """
 
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [
         # Flags for any critical warnings.
@@ -124,24 +93,12 @@ class SMARTPageResponse(ctypes.Structure):
     ]
 
 
-class StorageProtocolSpecificData(ctypes.Structure):
-    _fields_ = [
-        ("ProtocolType", ctypes.c_uint32),
-        ("DataType", ctypes.c_uint32),
-        ("ProtocolDataRequestValue", ctypes.c_uint32),
-        ("ProtocolDataRequestSubValue", ctypes.c_uint32),
-        ("ProtocolDataOffset", ctypes.c_uint32),
-        ("ProtocolDataLength", ctypes.c_uint32),
-        ("FixedProtocolReturnData", ctypes.c_uint32),
-        ("ProtocolDataRequestSubValue2", ctypes.c_uint32),
-        ("ProtocolDataRequestSubValue3", ctypes.c_uint32),
-        ("ProtocolDataRequestSubValue4", ctypes.c_uint32),
-    ]
+class NVMeNamespaceResponse(ctypes.LittleEndianStructure):
+    """Namespace capacity fields in logical blocks."""
 
-
-class StorageProtocolDataDescriptor(ctypes.Structure):
     _fields_ = [
-        ("Version", ctypes.c_uint32),
-        ("Size", ctypes.c_uint32),
-        ("ProtocolSpecificData", StorageProtocolSpecificData),
+        ("namespace_size", ctypes.c_uint64),
+        ("namespace_capacity", ctypes.c_uint64),
+        ("namespace_utilization", ctypes.c_uint64),
+        ("remaining", ctypes.c_ubyte * (4096 - 24)),
     ]

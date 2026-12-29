@@ -1,99 +1,122 @@
 Low-level API
 =============
 
-While verbose, the low-level API can be used to send any arbitrary command to
-devices. SMARTie provides pre-defined enums and structures for many common
-commands, but you can also send any command you like by defining your own
-``ctypes.Structure``.
+.. currentmodule:: smartie
+
+:class:`Commands <commands.Command>` are immutable and reusable. Inspect the
+encoding with ``bytes(command)`` before calling :meth:`~device.Device.execute`.
+Each call uses a separate buffer and accepts a ``timeout`` in milliseconds.
 
 .. warning::
 
-  The low-level API can be dangerous - send the wrong command and you could
-  permanently wipe or even physically damage your device. Do not use this
-  API unless you are absolutely sure of what you are doing. No warranty is
-  provided for any damage caused by using this API.
-
-If you don't know what kind of device you have, it may be dangerous to
-send arbitrary commands. You can simply use ``isinstance`` to determine the
-type of device you have:
+   Raw commands can erase data or damage the drive. Check the device path,
+   command bytes and transfer direction before submission.
 
 .. code-block:: python
 
-  from smartie.device import get_device
-  from smartie.scsi import SCSIDevice
-  from smartie.nvme import NVMeDevice
+   import smartie
+   from smartie import scsi
 
-  with get_device('\\\\.\\PhysicalDrive0') as device:
-      if isinstance(device, SCSIDevice):
-          print('SCSI device')
-      elif isinstance(device, NVMeDevice):
-          print('NVMe device')
-      else:
-          print('Unknown device type')
+   with smartie.open("/dev/sda") as device:
+       response = device.execute(scsi.Inquiry(), check=False)
+       if response:
+           print(bytes(response.data.product_identification).strip())
+       else:
+           print(response.error, response.sense)
 
+Responses and errors
+--------------------
 
-SCSI
-----
+:attr:`response.raw <commands.Response.raw>` preserves any available read
+bytes. On success, :attr:`response.data <commands.Response.data>` holds
+the decoded structure or the raw bytes. Short reads of fixed-size
+structures raise OSError_. Standard :class:`scsi.Inquiry` accepts short
+replies and zero-fills missing fields in ``data`` only.
 
-To send an SCSI INQUIRY command to a device:
+By default, :meth:`~device.Device.execute` raises
+:exc:`smartie.SCSIError <errors.SCSIError>` or
+:exc:`smartie.NVMeError <errors.NVMeError>` on command failure.
+Both inherit from :exc:`smartie.SmartieError <errors.SmartieError>` and
+expose :attr:`.response <errors.SmartieError.response>`.
+Failed system calls raise OSError_.
+
+With ``check=False``, a failed command returns a response that evaluates to
+false. Inspect :attr:`response.error <commands.Response.error>` or call
+:meth:`response.raise_for_status() <commands.Response.raise_for_status>`.
+Invalid arguments and unsupported requests still raise.
+
+Custom commands
+---------------
+
+Set ``read`` to a byte count or a ctypes.Structure_ class, or pass a
+bytes-like payload as ``write``. Omit both for commands without a payload.
 
 .. code-block:: python
 
-  import ctypes
+   from smartie import ata, nvme, scsi
 
-  from smartie.scsi import structures
-  from smartie.device import get_device
+   inquiry = scsi.Command(bytes.fromhex("12 00 00 00 60 00"), read=96)
+   attributes = ata.PassThrough16(
+       command=0xB0, features=0xD0, lba=0xC24F00,
+       protocol=ata.Protocol.PIO_DATA_IN, sectors=1,
+   )
+   health = nvme.AdminCommand(
+       opcode=0x02, nsid=0xFFFFFFFF, cdw10=0x007F0002, read=512
+   )
 
-  with get_device('\\\\.\\PhysicalDrive0') as device:
-      # The structure that will be populated with the response.
-      inquiry = structures.InquiryResponse()
+SCSI and ATA
+------------
 
-      response = device.issue_command(
-          # The direction of the data transfer.
-          structures.Direction.FROM,
-          # The command to send.
-          structures.InquiryCommand(
-              operation_code=structures.OperationCode.INQUIRY,
-              allocation_length=ctypes.sizeof(inquiry)
-          ),
-          inquiry
-      )
+:class:`ata.PassThrough16` uses 512-byte blocks by default. For commands that
+count logical sectors, set ``sector_size`` to the drive's logical sector size.
+Use :class:`scsi.Command` for arbitrary CDBs, including custom ATA pass-through.
 
-      if response:
-        print(inquiry.product_identification)
+:class:`ata.Identify` issues a single request. Use
+:func:`ata.identify(device) <ata.identify>` for automatic ATAPI fallback.
 
+:class:`ata.SmartReturnStatus` can succeed even when the drive reports a
+SMART failure. Check :attr:`response.data <commands.Response.data>` for
+the :class:`ata.SmartStatus` verdict.
+:attr:`response.ata_registers <scsi.SCSIResponse.ata_registers>` exposes
+the ATA Return Descriptor when present.
+:attr:`response.raw_sense <scsi.SCSIResponse.raw_sense>` preserves the
+original sense bytes.
 
-The ``response`` object we get back from our ``issue_command`` is an
-:class:`smartie.scsi.SCSIResponse` object that contains some common
-cross-platform fields as well as the raw platform-specific header
-that was sent to the device. This can be useful for debugging or
-for extracting additional information from the response.
+.. note::
+
+   Windows limits CDBs to 16 bytes and rounds SCSI timeouts up to whole
+   seconds, with a minimum of one second.
 
 NVMe
 ----
 
-Windows supports Identify, Get Log Page (including SMART), and Get Features
-through storage property queries. A failed query raises ``OSError``. Windows
-does not return the NVMe status field, so ``response.status_field`` is ``None``.
+:attr:`response.result <nvme.NVMeResponse.result>` holds completion DWORD 0,
+including the feature value for :class:`nvme.GetFeatures`.
 
-To send an NVMe IDENTIFY command to a device:
+For nonstandard requests, pass ``validate=False`` to :class:`nvme.AdminCommand`
+to skip direction and encoded length checks. Field widths, buffer bounds
+and backend limits still apply.
 
-.. code-block:: python
+.. note::
 
-  import ctypes
+   **Linux** supports vendor admin opcodes and explicit namespace IDs,
+   such as :class:`nvme.IdentifyNamespace(nsid=1) <nvme.IdentifyNamespace>`
+   on ``/dev/nvme0``. The admin ioctl reports no residual count. When the
+   transfer size is unknown,
+   :attr:`response.bytes_transferred <commands.Response.bytes_transferred>`
+   is ``None`` and :attr:`response.raw <commands.Response.raw>` contains the
+   full read buffer.
 
-  from smartie.nvme import structures
-  from smartie.device import get_device
+.. note::
 
-  with get_device('/dev/nvme0') as device:
-      # The structure that will be populated with the response.
-      data = structures.NVMeIdentifyResponse()
-      device.issue_admin_command(
-          structures.NVMeAdminCommand(
-              opcode=structures.NVMeAdminCommands.IDENTIFY,
-              addr=ctypes.addressof(data),
-              data_len=ctypes.sizeof(data),
-              cdw10=1
-          )
-      )
-      print(data.model_number)
+   **Windows** supports read-only queries for
+   :class:`Identify Controller <nvme.IdentifyController>`,
+   :class:`Identify Namespace <nvme.IdentifyNamespace>`,
+   :class:`Get Log Page <nvme.GetLogPage>` and
+   :class:`Get Features <nvme.GetFeatures>`. It selects the namespace by
+   device path and rejects explicit namespace IDs and custom timeouts.
+   Query failures raise OSError_ by default.
+   :attr:`response.status <nvme.NVMeResponse.status>` is always ``None``.
+
+.. _OSError: https://docs.python.org/3/library/exceptions.html#OSError
+.. _ctypes.Structure: https://docs.python.org/3/library/ctypes.html#ctypes.Structure

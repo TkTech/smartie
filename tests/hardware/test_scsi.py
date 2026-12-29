@@ -1,45 +1,35 @@
-import ctypes
 import platform
 
 import pytest
 
-from smartie.scsi import SCSIDevice
-from smartie.scsi.errors import SenseError
+from smartie import SCSIError
+from smartie.ata import SmartReturnStatus, SmartStatus
+from smartie.scsi import Command, Inquiry, SCSIResponse
+from smartie.scsi import TestUnitReady as Ready
 from smartie.scsi.structures import (
-    ATACommands,
-    ATAProtocol,
-    ATASmartFeature,
-    Command16,
-    CommandFlags,
     DescriptorFormatSense,
     DeviceType,
-    Direction,
     FixedFormatSense,
-    InquiryCommand,
-    OperationCode,
     StatusCode,
 )
 
 
 def test_scsi_status_without_sense():
-    assert SCSIDevice._command_succeeded(0x00, None)
-    assert not SCSIDevice._command_succeeded(0x02, None)
-    assert SCSIDevice._command_succeeded(0x04, None)
-    assert not SCSIDevice._command_succeeded(0x08, None)
+    command = Ready()
+    assert SCSIResponse(command, status=0x00)
+    assert not SCSIResponse(command, status=0x02)
+    assert SCSIResponse(command, status=0x04)
+    assert not SCSIResponse(command, status=0x08)
 
 
 def test_ata_return_status(ata):
-    command = Command16(
-        operation_code=OperationCode.COMMAND_16,
-        protocol=ATAProtocol.NON_DATA,
-        flags=CommandFlags(ck_cond=True),
-        command=ATACommands.SMART,
-        features=ATASmartFeature.SMART_RETURN_STATUS,
-        lba=0xC24F00,
-    )
     with ata.open() as device:
-        response = device.issue_command(Direction.NONE, command, None)
-    assert response.succeeded
+        response = device.execute(SmartReturnStatus())
+    assert response.data is SmartStatus.PASSED
+    assert (
+        response.ata_registers.lba_mid,
+        response.ata_registers.lba_high,
+    ) == (0x4F, 0xC2)
     if platform.system() == "Linux":
         assert response.platform_header.status == StatusCode.CHECK_CONDITION
         assert response.sense.additional_sense_code_qualifier == 0x1D
@@ -84,10 +74,11 @@ def test_cdrom_inquiry(atapi):
 
 def test_scsi_inquiry(scsi):
     with scsi.open() as device:
-        inquiry, response = device.inquiry()
+        response = device.execute(Inquiry())
         assert device.device_type == DeviceType.DIRECT_ACCESS_BLOCK_DEVICE
-    assert response.succeeded
-    vendor = bytes(inquiry.t10_vendor_identification).strip(b" \x00").decode()
+    vendor = (
+        bytes(response.data.t10_vendor_identification).strip(b" \x00").decode()
+    )
     assert vendor == scsi.expect["vendor"]
 
 
@@ -96,33 +87,28 @@ def test_scsi_has_no_ata_smart(scsi):
         assert device.smart_table == {}
 
 
-def unknown_command():
-    return (
-        Direction.FROM,
-        InquiryCommand(operation_code=0x1F),
-        ctypes.create_string_buffer(64),
-    )
-
-
-def test_transport_error(scsi):
-    if not scsi.expect.get("transport_error"):
-        pytest.skip("this one reports errors properly")
-    if platform.system() == "Windows":
-        pytest.skip("Windows says that the command worked")
+def test_command_error(scsi):
+    transport = scsi.expect.get("transport_error", False)
+    if transport and platform.system() == "Windows":
+        pytest.skip("Windows reports success for this controller")
+    command = Command(bytes.fromhex("1f 00 00 00 00 00"), read=64)
     with scsi.open() as device:
-        response = device.issue_command(*unknown_command())
-    assert response.succeeded is False
-
-
-def test_sense_is_parsed(scsi):
-    if scsi.expect.get("transport_error"):
-        pytest.skip("never gets any sense data")
-    with scsi.open() as device:
-        with pytest.raises(SenseError) as error:
-            device.issue_command(*unknown_command())
-
-    sense = error.value.sense
-    assert error.value.error_code == 0x05  # Illegal Request
+        with pytest.raises(SCSIError) as error:
+            device.execute(command)
+        response = device.execute(command, check=False)
+    assert error.value.response.command is command
+    assert not response and response.platform_header is not None
+    with pytest.raises(SCSIError) as deferred:
+        response.raise_for_status()
+    assert deferred.value is response.error
+    assert deferred.value.response is response
+    if transport:
+        assert response.transport_error
+        assert not response._ata_unavailable
+        return
+    sense = response.sense
+    assert response.error.sense is sense
+    assert sense.sense_key == 0x05
     assert isinstance(
         sense,
         DescriptorFormatSense

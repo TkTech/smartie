@@ -37,6 +37,7 @@ def _nvme(name: str, size_mib: int, warning: int = 0) -> Drive:
             "model": "QEMU NVMe Ctrl",
             "serial": serial,
             "critical_warning": warning,
+            "blocks": size_mib * MIB // 512,
         },
         devices=(
             f"nvme,drive={name},serial={serial},smart_critical_warning={warning}",

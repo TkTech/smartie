@@ -1,16 +1,16 @@
-import sys
-import json
 import ctypes
+import json
+import sys
 
 import click
 from rich import box
 from rich.console import Console, Group, group
 from rich.table import Table
 
+import smartie
+from smartie import ata, nvme, scsi
 from smartie.database import DRIVE_DATABASE, get_matching_drive_entries
-from smartie.device import get_all_devices, get_device
-from smartie.nvme import NVMeDevice
-from smartie.scsi import SCSIDevice
+from smartie.device import get_all_devices
 from smartie.structures import c_uint128, embed_bytes
 from smartie.util import grouper_it
 
@@ -132,13 +132,13 @@ def details_command(path: str):
     details_table.add_column("Key", style="magenta")
     details_table.add_column("Value", style="green")
 
-    with get_device(path) as device:
+    with smartie.open(path) as device:
         details_table.add_row("Model Number", device.model)
         details_table.add_row("Serial Number", device.serial)
         details_table.add_row("Temperature", f"{device.temperature}C")
 
         smart_table = Table(title="SMART Attributes", title_style="magenta")
-        if isinstance(device, SCSIDevice):
+        if isinstance(device, scsi.SCSIDevice):
             smart_table.add_column("ID", style="white")
             smart_table.add_column("Name", style="magenta")
             smart_table.add_column("Current", style="green", justify="right")
@@ -155,11 +155,11 @@ def details_command(path: str):
                     str(entry.threshold),
                     entry.unit.name,
                 )
-        elif isinstance(device, NVMeDevice):
+        elif isinstance(device, nvme.NVMeDevice):
             smart_table.add_column("Name", style="magenta")
             smart_table.add_column("Value", style="green", justify="right")
 
-            smart, _ = device.smart()
+            smart = device.execute(nvme.SmartLog()).data
 
             # We only show a selection of attributes, as the full list is
             # not terribly useful.
@@ -167,9 +167,7 @@ def details_command(path: str):
                 "Critical Warning",
                 print_structure(smart.critical_warning),
             )
-            smart_table.add_row(
-                "Temperature", f"{smart.temperature - 273}C"
-            )
+            smart_table.add_row("Temperature", f"{smart.temperature - 273}C")
             smart_table.add_row("Available Spare", f"{smart.available_spare}%")
             smart_table.add_row(
                 "Available Spare Threshold",
@@ -241,37 +239,34 @@ def dump_command(path: str, command: str, display: str = "pretty"):
     """
     console = Console()
 
-    with get_device(path) as device:
-        if isinstance(device, SCSIDevice):
-            result = {
-                "inquiry": device.inquiry,
-                "identify": device.identify,
-                "smart": device.smart,
-                "thresholds": device.smart_thresholds,
-            }.get(command)
-            if result is None:
-                console.print("Command unknown or unsupported by this device.")
-                return
-
-            structure = result()[0]
-        elif isinstance(device, NVMeDevice):
-            result = {"identify": device.identify, "smart": device.smart}.get(
-                command
-            )
-            if result is None:
-                console.print("Command unknown or unsupported by this device.")
-                return
-
-            structure = result()[0]
+    with smartie.open(path) as device:
+        if isinstance(device, scsi.SCSIDevice):
+            commands = {
+                "inquiry": scsi.Inquiry,
+                "identify": ata.Identify,
+                "smart": ata.SmartReadData,
+                "thresholds": ata.SmartReadThresholds,
+            }
         else:
-            raise NotImplementedError("Unknown device type.")
+            commands = {
+                "identify": nvme.IdentifyController,
+                "smart": nvme.SmartLog,
+            }
 
-        if display == "pretty":
-            console.print(print_structure(structure))
-        elif display == "raw":
-            sys.stdout.buffer.write(bytes(structure))  # noqa
-        elif display == "bytearray":
-            print(embed_bytes(bytearray(structure)))  # noqa
+        request = commands.get(command)
+        if request is None:
+            raise click.ClickException("Command unsupported by this device.")
+        if request is ata.Identify:
+            response = ata.identify(device)
+        else:
+            response = device.execute(request())
+
+    if display == "pretty":
+        console.print(print_structure(response.data))
+    elif display == "raw":
+        sys.stdout.buffer.write(response.raw)
+    else:
+        print(embed_bytes(response.raw))
 
 
 @cli.group("db")
@@ -326,7 +321,7 @@ def db_matches_command(path: str):
     t.add_column("Name", style="magenta", vertical="middle")
     t.add_column("Filters", style="green")
 
-    with get_device(path) as device:
+    with smartie.open(path) as device:
         matches = get_matching_drive_entries(device.get_filters())
         for match in matches:
             filter_table = Table(show_header=False)
@@ -378,14 +373,14 @@ def api_get_command(path: str):
     """
     Get detailed information about a specific device.
     """
-    result = {}
-    with get_device(path) as device:
+    result: dict = {}
+    with smartie.open(path) as device:
         result["path"] = device.path
         result["model"] = device.model
         result["serial"] = device.serial
         result["temperature"] = device.temperature
 
-        if isinstance(device, SCSIDevice):
+        if isinstance(device, scsi.SCSIDevice):
             result["smart"] = {}
             for entry in device.smart_table.values():
                 result["smart"][entry.id] = {
@@ -396,7 +391,7 @@ def api_get_command(path: str):
                     "unit": entry.unit.name,
                     "flags": entry.flags,
                 }
-        elif isinstance(device, NVMeDevice):
+        elif isinstance(device, nvme.NVMeDevice):
             result["smart"] = device.smart_table
 
     print(json.dumps(result, indent=4, sort_keys=True))

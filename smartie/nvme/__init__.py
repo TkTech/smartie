@@ -1,127 +1,72 @@
-__all__ = ("NVMeDevice", "NVMeResponse", "local_byteorder")
-import abc
-import sys
-import ctypes
-from dataclasses import dataclass
-from abc import abstractmethod
-from typing import Optional, Tuple, Any
+"""NVMe administrative commands and device information."""
 
+from dataclasses import dataclass
+from typing import Optional
+
+from smartie.commands import Response, T
 from smartie.device import Device
-from smartie.nvme.errors import NVMeStatusFieldError
-from smartie.nvme.structures import (
-    NVMeAdminCommand,
-    NVMeAdminCommands,
-    NVMeIdentifyResponse,
-    NVMeCQEStatusField,
-    SMARTPageResponse,
+from smartie.errors import NVMeError
+from smartie.nvme.commands import (
+    AdminCommand,
+    GetFeatures,
+    GetLogPage,
+    IdentifyController,
+    IdentifyNamespace,
+    SmartLog,
 )
+from smartie.nvme.structures import Status
 from smartie.structures import structure_to_dict
 
-local_byteorder = sys.byteorder
+__all__ = (
+    "NVMeDevice",
+    "NVMeResponse",
+    "AdminCommand",
+    "IdentifyController",
+    "IdentifyNamespace",
+    "GetLogPage",
+    "GetFeatures",
+    "SmartLog",
+    "Status",
+)
 
 
 @dataclass
-class NVMeResponse:
-    """
-    Common response object for NVMe commands.
+class NVMeResponse(Response[T]):
+    """NVMe result DWORD and status when available."""
 
-    This object attempts to encapsulate the response from a NVMe command in a
-    platform-agnostic way. It contains the Status Field, the command that was
-    issued, command spec value and whether the command succeeded or not.
+    #: Completion status, or ``None`` if the backend supplies no status.
+    status: Optional[Status] = None
+    #: Completion DWORD 0, independent of the data buffer.
+    result: Optional[int] = None
 
-    For additional platform-specific information, the `platform_header`
-    attribute contains the platform-specific header that was used to issue the
-    command.
-    """
-
-    #: Whether the command succeeded. If None, the status is unknown.
-    succeeded: Optional[bool]
-    #: Command-specific result from completion DWORD 0.
-    command_spec: Optional[int]
-    #: Windows storage queries do not expose the NVMe status field.
-    status_field: Optional[NVMeCQEStatusField]
-    command: NVMeAdminCommand
-    #: Payload size, excluding any platform header.
-    bytes_transferred: Optional[int]
-    #: The returned storage protocol descriptor on Windows.
-    platform_header: Any
-
-    def __bool__(self):
-        return self.succeeded
+    def __post_init__(self):
+        if self.status is not None and (
+            self.status.status_code or self.status.status_code_type
+        ):
+            self.error = NVMeError(self)
 
 
-class NVMeDevice(Device, abc.ABC):
-    @classmethod
-    def parse_status_field(cls, status_blob) -> Optional[NVMeCQEStatusField]:
-        """
-        Parses the command status field from an NVMe command, raising a
-        :class:`smartie.nvme.errors.NVMeStatusFieldError` if an error occurred.
+class NVMeDevice(Device[AdminCommand]):
+    _command_type = AdminCommand
+    _response_type = NVMeResponse
 
-        :param status_blob: A bytes/bytearray (or similar) object containing
-                            the unparsed sense response.
-        """
-        status_field = NVMeCQEStatusField.from_buffer_copy(status_blob)
-        if status_field.status_code != 0 or status_field.status_code_type != 0:
-            raise NVMeStatusFieldError(
-                status_field.status_code,
-                status_field.status_code_type,
-                status_field=status_field,
-            )
-        return status_field
-
-    @abstractmethod
-    def issue_admin_command(self, command):
-        pass
-
-    def identify(self) -> Tuple[NVMeIdentifyResponse, NVMeResponse]:
-        """
-        Returns the parsed IDENTIFY results for CNS 01h, which contains
-        the controller information.
-        """
-        data = NVMeIdentifyResponse()
-        response = self.issue_admin_command(
-            NVMeAdminCommand(
-                opcode=NVMeAdminCommands.IDENTIFY,
-                addr=ctypes.addressof(data),
-                data_len=ctypes.sizeof(data),
-                cdw10=1,
-            )
-        )
-        return data, response
+    def _execute(self, command, timeout):
+        return self._backend.nvme(self.fd, command, timeout or 0)
 
     @property
-    def serial(self) -> Optional[str]:
-        identify, response = self.identify()
-        return bytearray(identify.serial_number).strip(b" \x00").decode()
+    def serial(self) -> str:
+        data = self.execute(IdentifyController()).data
+        return bytes(data.serial_number).strip(b" \x00").decode()
 
     @property
-    def model(self) -> Optional[str]:
-        identify, response = self.identify()
-        return bytearray(identify.model_number).strip(b" \x00").decode()
+    def model(self) -> str:
+        data = self.execute(IdentifyController()).data
+        return bytes(data.model_number).strip(b" \x00").decode()
 
     @property
-    def temperature(self) -> Optional[int]:
-        smart, response = self.smart()
-        return smart.temperature - 273
-
-    def read_log_page(
-        self, log_page_id: int, data: ctypes.Structure
-    ) -> tuple[ctypes.Structure, NVMeResponse]:
-        response = self.issue_admin_command(
-            NVMeAdminCommand(
-                opcode=NVMeAdminCommands.GET_LOG_PAGE,
-                addr=ctypes.addressof(data),
-                data_len=ctypes.sizeof(data),
-                nsid=0xFFFFFFFF,
-                cdw10=log_page_id | (((ctypes.sizeof(data) // 4) - 1) << 16),
-            )
-        )
-        return data, response
-
-    def smart(self):
-        return self.read_log_page(0x02, SMARTPageResponse())
+    def temperature(self) -> int:
+        return self.execute(SmartLog()).data.temperature - 273
 
     @property
-    def smart_table(self) -> dict[str, any]:
-        smart, response = self.smart()
-        return structure_to_dict(smart)
+    def smart_table(self) -> dict:
+        return structure_to_dict(self.execute(SmartLog()).data)

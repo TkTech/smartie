@@ -9,4 +9,4 @@ tests:
 	uv run pytest
 
 docs:
-	uv run --all-extras $(MAKE) -C docs html
+	uv run --all-extras $(MAKE) -C docs clean html
