@@ -34,14 +34,20 @@ cli = [
 smartie = "smartie.cli:cli"
 
 [dependency-groups]
+test = ["pytest>=8.3.3"]
 dev = [
     "bump2version>=1.0.1",
     "furo>=2024.8.6",
-    "pytest>=8.3.3",
-    "pytest-mock>=3.14.0",
+    {include-group = "test"},
     "sphinx>=7.1.2",
     "ghp-import>=2.1.0",
 ]
+vm = [
+    "pycdlib>=1.14.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 80

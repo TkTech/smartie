@@ -133,3 +133,4 @@ Supported Platforms
    guide/low_level
    guide/cli
    smartie
+   development
