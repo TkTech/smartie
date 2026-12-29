@@ -111,6 +111,11 @@ class SenseErrorCode(enum.IntEnum):
     DEFERRED_ERROR = 0x71
 
 
+class SenseKey(enum.IntEnum):
+    ILLEGAL_REQUEST = 0x05
+    ABORTED_COMMAND = 0x0B
+
+
 class Direction(enum.IntEnum):
     """
     The direction of the command being sent by a call to
@@ -430,6 +435,7 @@ class FixedFormatSense(ctypes.Structure):
     the first byte, `error_code`.
     """
 
+    _pack_ = 1
     _fields_ = [
         ("error_code", ctypes.c_ubyte, 7),
         ("valid", ctypes.c_ubyte, 1),
@@ -439,9 +445,9 @@ class FixedFormatSense(ctypes.Structure):
         ("ili", ctypes.c_ubyte, 1),
         ("eom", ctypes.c_ubyte, 1),
         ("filemark", ctypes.c_ubyte, 1),
-        ("information", ctypes.c_uint32),
+        ("information", ctypes.c_uint32.__ctype_be__),
         ("additional_sense_length", ctypes.c_ubyte),
-        ("command_specific_information", ctypes.c_uint32),
+        ("command_specific_information", ctypes.c_uint32.__ctype_be__),
         ("additional_sense_code", ctypes.c_ubyte),
         ("additional_sense_code_qualifier", ctypes.c_ubyte),
         ("field_replaceable_unit_code", ctypes.c_ubyte),

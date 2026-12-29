@@ -24,6 +24,7 @@ from smartie.scsi.structures import (
     InquiryCommand,
     InquiryResponse,
     OperationCode,
+    SenseKey,
     SmartDataResponse,
     SmartThresholdResponse,
     Command12,
@@ -145,7 +146,6 @@ class SCSIDevice(Device, abc.ABC):
                 t_length=CommandFlags.Length.IN_SECTOR_COUNT,
                 byt_blok=True,
                 t_dir=True,
-                ck_cond=True,
             ),
             command=ATACommands.IDENTIFY,
         )
@@ -164,12 +164,20 @@ class SCSIDevice(Device, abc.ABC):
 
         return IdentifyResponse.from_buffer(identity), response
 
+    def _identify_if_supported(self) -> IdentifyResponse:
+        try:
+            return self.identify()[0]
+        except SenseError as e:
+            if e.error_code != SenseKey.ILLEGAL_REQUEST:
+                raise
+            return IdentifyResponse()
+
     @property
     def model(self) -> Optional[str]:
         """
         Returns the model name of the device.
         """
-        identity, response = self.identify()
+        identity = self._identify_if_supported()
         v = swap_bytes(identity.model_number).strip(b" \x00").decode()
         # If we didn't get anything at all back from an ATA IDENTIFY, try an
         # old fashion SCSI INQUIRY.
@@ -187,7 +195,7 @@ class SCSIDevice(Device, abc.ABC):
         """
         Returns the serial number of the device.
         """
-        identity, response = self.identify()
+        identity = self._identify_if_supported()
         v = swap_bytes(identity.serial_number).strip(b" \x00").decode()
         # If we didn't get anything at all back from an ATA IDENTIFY, try an
         # old fashion SCSI INQUIRY.
@@ -233,7 +241,6 @@ class SCSIDevice(Device, abc.ABC):
                 t_length=CommandFlags.Length.IN_SECTOR_COUNT,
                 byt_blok=True,
                 t_dir=True,
-                ck_cond=True,
             ),
             features=ATASmartFeature.SMART_READ_THRESHOLDS,
         )
@@ -256,7 +263,6 @@ class SCSIDevice(Device, abc.ABC):
                 t_length=CommandFlags.Length.IN_SECTOR_COUNT,
                 byt_blok=True,
                 t_dir=True,
-                ck_cond=True,
             ),
             features=ATASmartFeature.SMART_READ_DATA,
         )
@@ -273,9 +279,18 @@ class SCSIDevice(Device, abc.ABC):
         """
         Returns a parsed and processed dictionary of SMART attributes.
         """
+        try:
+            thresholds, _ = self.smart_thresholds()
+        except SenseError as e:
+            if e.error_code not in (
+                SenseKey.ILLEGAL_REQUEST,
+                SenseKey.ABORTED_COMMAND,
+            ):
+                raise
+            return {}
+
         drive_entry = get_drive_entry(self.get_filters())
 
-        thresholds, _ = self.smart_thresholds()
         p_thresholds = {}
         for entry in thresholds.entries:
             if entry.attribute_id == 0x00:

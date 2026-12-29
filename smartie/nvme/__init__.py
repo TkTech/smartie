@@ -102,7 +102,7 @@ class NVMeDevice(Device, abc.ABC):
     @property
     def temperature(self) -> Optional[int]:
         smart, response = self.smart()
-        return int(smart.temperature - 273.15)
+        return smart.temperature - 273
 
     def read_log_page(
         self, log_page_id: int, data: ctypes.Structure

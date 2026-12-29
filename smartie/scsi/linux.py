@@ -68,12 +68,14 @@ class LinuxSCSIDevice(SCSIDevice):
         )
 
         if result != 0:
-            raise OSError(ctypes.get_errno())
+            errno = ctypes.get_errno()
+            raise OSError(errno, os.strerror(errno), self.path)
 
         return SCSIResponse(
             succeeded=(
-                sg_io_header.status == StatusCode.GOOD
-                or sg_io_header.status == StatusCode.CONDITION_GOOD
+                sg_io_header.host_status == 0
+                and sg_io_header.status
+                in (StatusCode.GOOD, StatusCode.CONDITION_GOOD)
             ),
             sense=self.parse_sense(raw_sense.raw),
             platform_header=sg_io_header,

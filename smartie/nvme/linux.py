@@ -35,11 +35,11 @@ class LinuxNVMeDevice(NVMeDevice):
 
         # Most commonly because the caller doesn't have root.
         if result < 0:
-            raise OSError(f"NVMe Admin command failed with error {result}")
+            errno = ctypes.get_errno()
+            raise OSError(errno, os.strerror(errno), self.path)
 
-        # Status is in the upper 16 bits of the result
         status_field = self.parse_status_field(
-            command.result.to_bytes(2, local_byteorder)
+            result.to_bytes(2, local_byteorder)
         )
 
         return NVMeResponse(
