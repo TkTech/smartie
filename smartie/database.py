@@ -1,33 +1,13 @@
-"""
-Drive and manufacturer-specific quirk database.
-
-This module contains a database of drive and manufacturer-specific quirks,
-primarily used for vendor-specific SMART data. This is necessary because
-SMART is a specification for _communicating_ with a drive, not a specification
-of what SMART data actually means.
-
-.. note::
-
-    It may be very tempting to copy data from sources like smartmontools, which
-    has a database of drive-specific quirks. However, these databases are often
-    licensed under the GPL, which is incompatible with the MIT license used by
-    SMARTie. As such, this database is built from vendor spec sheets when
-    possible and guesswork when it's not. If you wish to contribute to this
-    database, please do so by submitting a pull request on GitHub.
-
-"""
+"""Vendor-specific SMART attributes and drive matching rules."""
 
 import enum
 import re
-from dataclasses import field, dataclass
-from typing import Dict, List, Optional
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 
 class Units(enum.IntEnum):
-    """
-    Hints for the possible measurement unit of a SMART attribute, primarily
-    used for display purposes.
-    """
+    """Display units for SMART attributes."""
 
     UNKNOWN = 0
     CELSIUS = 10
@@ -38,63 +18,41 @@ class Units(enum.IntEnum):
 
 @dataclass
 class SMARTAttribute:
-    """
-    An Attribute represents a single parsed SMART attribute.
-    """
+    """Normalized SMART values and an optional vendor-specific conversion."""
 
-    #: A human-readable identifier, if known.
     name: str
-    #: The SMART Attribute ID.
     id: int
-    #: The SMART Attribute flags.
     flags: int = 0
-    #: If known, a hint for the possible measurement unit in `current_value`.
     unit: Units = Units.UNKNOWN
-    #: If provided, a callable function which will be used to process
-    #: `current_value` and `worst_value`.
-    processor: Optional[callable] = None
-    #: The current value of the attribute.
-    current_value: Optional[int] = None
-    #: The worst known value of the attribute.
-    worst_value: Optional[int] = None
-    #: The maximum acceptable value of the attribute.
-    threshold: Optional[int] = None
+    processor: Callable[[int], int] | None = None
+    current_value: int | None = None
+    worst_value: int | None = None
+    threshold: int | None = None
+
+    def _process(self, value: int | None) -> int | None:
+        if self.processor is None or value is None:
+            return value
+        return self.processor(value)
 
     @property
-    def p_value(self):
-        """
-        The current value, run through any provided processor.
-        """
-        if self.processor is not None:
-            return self.processor(self.current_value)
-        return self.current_value
+    def p_value(self) -> int | None:
+        """Current value after conversion."""
+        return self._process(self.current_value)
 
     @property
-    def p_worst_value(self):
-        """
-        The worst value, run through any provided processor.
-        """
-        if self.processor is not None:
-            return self.processor(self.worst_value)
-        return self.worst_value
+    def p_worst_value(self) -> int | None:
+        """Worst value after conversion."""
+        return self._process(self.worst_value)
 
 
 @dataclass
 class DriveEntry:
-    """
-    Represents a single entry in the drive database.
-
-    This is used to provide non-standard SMART attributes for specific drives,
-    and other drive-specific or manufacturer-specific information.
-    """
+    """Attribute definitions for drives matching all filters."""
 
     name: str
-    # A list of filters that a drive must match to use this entry.
-    filters: List[str] = field(default_factory=lambda: ["*"])
-    # A list of smart attributes that are specific to this drive.
-    smart_attributes: Dict[int, SMARTAttribute] = field(default_factory=dict)
-    # Maintainer notes.
-    notes: List[str] = field(default_factory=list)
+    filters: list[str | re.Pattern[str]] = field(default_factory=list)
+    smart_attributes: dict[int, SMARTAttribute] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
 
 DRIVE_DATABASE = [
@@ -112,8 +70,7 @@ DRIVE_DATABASE = [
             0x06: SMARTAttribute("READ_CHANNEL_MARGIN", 0x06),
             0x07: SMARTAttribute("SEEK_ERROR_RATE", 0x07),
             0x08: SMARTAttribute("SEEK_TIME_PERFORMANCE", 0x08),
-            # This name is a lie, some manufactures may store minutes or seconds
-            # instead of hours.
+            # Some drives count minutes or seconds here.
             0x09: SMARTAttribute("POWER_ON_HOURS", 0x09, unit=Units.HOURS),
             0x0A: SMARTAttribute("SPIN_RETRY_COUNT", 0x0A, unit=Units.COUNT),
             0x0B: SMARTAttribute(
@@ -124,7 +81,6 @@ DRIVE_DATABASE = [
                 "SOFT_READ_ERROR_RATE", 0x0D, unit=Units.COUNT
             ),
             0x16: SMARTAttribute("CURRENT_HELIUM_LEVEL", 0x16),
-            # TODO: See E8
             0xAA: SMARTAttribute("AVAILABLE_RESERVED_SPACE", 0xAA),
             0xAB: SMARTAttribute(
                 "SSD_PROGRAM_FAIL_COUNT", 0xAB, unit=Units.COUNT
@@ -136,7 +92,6 @@ DRIVE_DATABASE = [
                 "SSD_WEAR_LEVELING_COUNT", 0xAD, unit=Units.COUNT
             ),
             0xAE: SMARTAttribute("POWER_LOSS_COUNT", 0xAE, unit=Units.COUNT),
-            # 0xAF: Attribute('POWER_LOSS_PROTECTION_FAILURE', 0xAF),
             0xB0: SMARTAttribute("ERASE_FAIL_COUNT", 0xB0, unit=Units.COUNT),
             0xB1: SMARTAttribute("WEAR_RANGE_DELTA", 0xB1),
             0xB2: SMARTAttribute(
@@ -226,8 +181,6 @@ DRIVE_DATABASE = [
             0xE7: SMARTAttribute("LIFE_LEFT", 0xE7),
             0xE8: SMARTAttribute("ENDURANCE_REMAINING", 0xE8),
             0xE9: SMARTAttribute("MEDIA_WEAROUT_INDICATOR", 0xE9),
-            # 0xEA
-            # 0xEB
             0xF0: SMARTAttribute("HEAD_FLYING_HOURS", 0xF0, unit=Units.HOURS),
             0xF1: SMARTAttribute("TOTAL_LBAS_WRITTEN", 0xF1, unit=Units.COUNT),
             0xF2: SMARTAttribute("TOTAL_LBAS_READ", 0xF2, unit=Units.COUNT),
@@ -241,12 +194,6 @@ DRIVE_DATABASE = [
             0xFC: SMARTAttribute("NEWLY_ADDED_BAD_FLASH_BLOCk", 0xFC),
             0xFE: SMARTAttribute("FREE_FALL_EVENTS", 0xFE, unit=Units.COUNT),
         },
-        notes=[
-            "The default SMART attributes are based off relatively common"
-            " attributes across manufacturers. The attributes are not"
-            " guaranteed to be accurate for all drives. If you find any"
-            " discrepancies, please open an issue on GitHub."
-        ],
     ),
     DriveEntry(
         name="Samsung SSDs",
@@ -265,10 +212,7 @@ DRIVE_DATABASE = [
 ]
 
 
-def _match(entry: DriveEntry, filters: List[str]) -> bool:
-    """
-    Check if the given entry matches the given filters.
-    """
+def _match(entry: DriveEntry, filters: list[str]) -> bool:
     for filter_ in entry.filters:
         if isinstance(filter_, re.Pattern):
             if not any(filter_.match(attr) for attr in filters):
@@ -279,19 +223,14 @@ def _match(entry: DriveEntry, filters: List[str]) -> bool:
     return True
 
 
-def get_matching_drive_entries(filters: List[str]) -> List[DriveEntry]:
-    """
-    Get a list of DriveEntry that matches the given filters.
-    """
+def get_matching_drive_entries(filters: list[str]) -> list[DriveEntry]:
+    """Return matching entries in database order."""
     return [entry for entry in DRIVE_DATABASE if _match(entry, filters)]
 
 
-def get_drive_entry(filters: List[str]) -> DriveEntry:
-    """
-    Get a merged DriveEntry that matches all the given filters.
-    """
-    entry = DriveEntry(name="_merged_")
-    entry.filters = filters
+def get_drive_entry(filters: list[str]) -> DriveEntry:
+    """Merge matching entries, giving later definitions precedence."""
+    entry = DriveEntry(name="_merged_", filters=list(filters))
 
     for matching_entry in get_matching_drive_entries(filters):
         entry.smart_attributes.update(matching_entry.smart_attributes)

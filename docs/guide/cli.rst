@@ -82,7 +82,6 @@ Which will output something like:
     │               │ │                                 │ ├───────────┼────────────────────────┼───────┤ │ │
     │               │ │                                 │ │ [005:008] │ reserved_1             │ 0x000 │ │ │
     │               │ │                                 │ └───────────┴────────────────────────┴───────┘ │ │
-    │               │ │ Temperature                     │                                        49.85°C │ │
     │               │ │ Available Spare                 │                                           100% │ │
     │               │ │ Available Spare Threshold       │                                            10% │ │
     │               │ │ Percentage Used                 │                                             8% │ │

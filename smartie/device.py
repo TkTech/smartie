@@ -3,19 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from pathlib import Path
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Generic,
-    Iterable,
-    List,
-    Literal,
-    Optional,
-    TypeVar,
-    Union,
-    overload,
-)
+from typing import TYPE_CHECKING, Any, Generic, Literal, Self, TypeVar, overload
 
 from smartie import platforms
 from smartie.commands import Command, Response, T, uint
@@ -24,18 +14,17 @@ if TYPE_CHECKING:
     from smartie import nvme, scsi
 
 
-D = TypeVar("D", bound="Device")
 C = TypeVar("C", bound=Command)
 
 
 class Device(ABC, Generic[C]):
     """A device handle. Use ``with smartie.open(path) as device:`` to open it."""
 
-    fd: Optional[int] = None
+    fd: int | None = None
     _command_type: type
     _response_type: type
 
-    def __init__(self, path: Union[Path, str], backend=None):
+    def __init__(self, path: Path | str, backend=None):
         self.path = str(path)
         self._backend = (
             backend if backend is not None else platforms.get_backend()
@@ -44,7 +33,7 @@ class Device(ABC, Generic[C]):
     def __repr__(self):
         return f"{self.__class__.__name__}(path={self.path!r})"
 
-    def __enter__(self: D) -> D:
+    def __enter__(self) -> Self:
         if self.fd is not None:
             raise OSError("Device is already open")
         self.fd = self._backend.open(self.path, self._command_type)
@@ -61,7 +50,7 @@ class Device(ABC, Generic[C]):
         command: scsi.Command[T],
         *,
         check: Literal[True] = True,
-        timeout: Optional[int] = None,
+        timeout: int | None = None,
     ) -> scsi.SCSIResponse[T]: ...
 
     @overload
@@ -70,7 +59,7 @@ class Device(ABC, Generic[C]):
         command: nvme.AdminCommand[T],
         *,
         check: Literal[True] = True,
-        timeout: Optional[int] = None,
+        timeout: int | None = None,
     ) -> nvme.NVMeResponse[T]: ...
 
     @overload
@@ -79,8 +68,8 @@ class Device(ABC, Generic[C]):
         command: scsi.Command[T],
         *,
         check: bool,
-        timeout: Optional[int] = None,
-    ) -> Union[scsi.SCSIResponse[T], scsi.SCSIResponse[None]]: ...
+        timeout: int | None = None,
+    ) -> scsi.SCSIResponse[T] | scsi.SCSIResponse[None]: ...
 
     @overload
     def execute(
@@ -88,15 +77,15 @@ class Device(ABC, Generic[C]):
         command: nvme.AdminCommand[T],
         *,
         check: bool,
-        timeout: Optional[int] = None,
-    ) -> Union[nvme.NVMeResponse[T], nvme.NVMeResponse[None]]: ...
+        timeout: int | None = None,
+    ) -> nvme.NVMeResponse[T] | nvme.NVMeResponse[None]: ...
 
     def execute(
         self,
         command: Command[T],
         *,
         check: bool = True,
-        timeout: Optional[int] = None,
+        timeout: int | None = None,
     ) -> Response[Any]:
         """Submit a command with an optional timeout in milliseconds.
 
@@ -125,45 +114,38 @@ class Device(ABC, Generic[C]):
         return response
 
     @abstractmethod
-    def _execute(self, command, timeout): ...
+    def _execute(self, command: C, timeout: int | None) -> Response: ...
+
+    @abstractmethod
+    def _readings(self) -> scsi._SCSIReadings | nvme._NVMeReadings:
+        """Share responses within a single high-level read."""
 
     @property
-    def model(self) -> Optional[str]:
-        """
-        Returns the model name of the device.
-        """
-        return None
+    def model(self) -> str:
+        """Drive model."""
+        return self._readings().model
 
     @property
-    def serial(self) -> Optional[str]:
-        """
-        Returns the serial number of the device.
-        """
-        return None
+    def serial(self) -> str:
+        """Serial number."""
+        return self._readings().serial
 
     @property
-    def temperature(self) -> Optional[int]:
-        """
-        Returns the temperature of the device in degrees Celsius.
-        """
-        return None
+    def temperature(self) -> int | None:
+        """Temperature in degrees Celsius, if available."""
+        return self._readings().temperature
 
     @property
-    def smart_table(self):
-        """
-        Returns the SMART table for the device, if available.
-        """
-        return {}
+    def smart_table(self) -> dict:
+        """SMART attributes or NVMe health data."""
+        return self._readings().smart_table
 
-    def get_filters(self) -> List[str]:
-        """
-        Returns a list of filters that should be used when looking up this
-        device in the device database.
-        """
+    def get_filters(self) -> list[str]:
+        """Filters used to match this drive against the database."""
         return []
 
 
-def get_device(path: Union[Path, str]) -> Device:
+def get_device(path: Path | str) -> Device:
     """Select the device protocol for a path.
 
     .. note::

@@ -89,7 +89,7 @@ class LinuxBackend:
                     yield path
 
     def is_nvme(self, path):
-        return "nvme" in path
+        return Path(path).resolve().name.startswith("nvme")
 
     def open(self, path, command_type):
         return os.open(path, os.O_RDONLY | os.O_NONBLOCK)

@@ -5,14 +5,7 @@ import enum
 
 
 class DeviceType(enum.IntEnum):
-    """
-    Common device types returned by the SCSI INQUIRY command.
-
-    .. note::
-
-        Not all possible values are defined here due to lack of testable
-        hardware.
-    """
+    """Common peripheral device types returned by SCSI INQUIRY."""
 
     #: Direct access block device (ex: disk)
     DIRECT_ACCESS_BLOCK_DEVICE = 0x00
@@ -122,11 +115,7 @@ class InquiryResponse(ctypes.Structure):
 
 
 class FixedFormatSense(ctypes.Structure):
-    """
-    The SENSE response may be in of two formats - this one, or
-    :class:`DescriptorFormatSense`. The exact format depends on the value of
-    the first byte, `error_code`.
-    """
+    """Fixed-format sense data (response codes 0x70 and 0x71)."""
 
     _layout_ = "ms"
     _pack_ = 1
@@ -150,11 +139,7 @@ class FixedFormatSense(ctypes.Structure):
 
 
 class DescriptorFormatSense(ctypes.Structure):
-    """
-    The SENSE response may be in of two formats - this one, or
-    :class:`FixedFormatSense`. The exact format depends on the value of
-    the first byte, `error_code`.
-    """
+    """Descriptor-format sense header (response codes 0x72 and 0x73)."""
 
     _fields_ = [
         ("error_code", ctypes.c_ubyte, 7),

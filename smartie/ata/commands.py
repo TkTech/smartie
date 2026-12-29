@@ -1,7 +1,5 @@
 """ATA commands sent through SCSI ATA PASS-THROUGH (16)."""
 
-from typing import Optional
-
 from smartie.ata.structures import (
     Command16,
     CommandFlags,
@@ -32,7 +30,7 @@ class PassThrough16(Command[T]):
         sector_size: int = 512,
         lba: int = 0,
         device: int = 0,
-        extend: Optional[bool] = None,
+        extend: bool | None = None,
         ck_cond: bool = False,
         read: Read = None,
         write: Write = None,

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 MIB = 1024 * 1024
@@ -21,10 +21,10 @@ class Drive:
     kind: str
     # The guest identifies disks by capacity, independently of smartie.
     size_mib: int
-    expect: Dict[str, Any]
+    expect: dict[str, Any]
     # Empty for disks supplied by the guest kernel, such as scsi_debug.
-    devices: Tuple[str, ...] = ()
-    guests: Tuple[str, ...] = (LINUX, WINDOWS)
+    devices: tuple[str, ...] = ()
+    guests: tuple[str, ...] = (LINUX, WINDOWS)
 
 
 def _nvme(name: str, size_mib: int, warning: int = 0) -> Drive:
@@ -54,8 +54,10 @@ def _sata(
         size_mib=size_mib,
         expect={"model": model, "serial": serial},
         devices=(
-            f"ide-hd,drive={name},bus=ide.{port},serial={serial},"
-            f"model={model},rotation_rate={rpm}",
+            (
+                f"ide-hd,drive={name},bus=ide.{port},serial={serial},"
+                f"model={model},rotation_rate={rpm}"
+            ),
         ),
     )
 
@@ -66,7 +68,7 @@ def _scsi(
     controller: str,
     bus: str,
     *,
-    guests: Tuple[str, ...] = (LINUX,),
+    guests: tuple[str, ...] = (LINUX,),
     **expect,
 ) -> Drive:
     # Linux ignores disks on a SAS controller if they have no WWN.
@@ -79,8 +81,10 @@ def _scsi(
         size_mib=size_mib,
         devices=(
             controller,
-            f"scsi-hd,drive={name},bus={bus},vendor=SMARTIE,"
-            f"product={model},serial={serial},wwn={wwn:#x}",
+            (
+                f"scsi-hd,drive={name},bus={bus},vendor=SMARTIE,"
+                f"product={model},serial={serial},wwn={wwn:#x}"
+            ),
         ),
         expect={
             "vendor": "SMARTIE",
@@ -138,7 +142,7 @@ DRIVES = [
 ]
 
 
-def drives_for(guest: str) -> List[Drive]:
+def drives_for(guest: str) -> list[Drive]:
     drives = [d for d in DRIVES if guest in d.guests]
     ids = set()
     sizes = {}
@@ -155,7 +159,7 @@ def drives_for(guest: str) -> List[Drive]:
     return drives
 
 
-def manifest(guest: str) -> List[Dict[str, Any]]:
+def manifest(guest: str) -> list[dict[str, Any]]:
     return [
         {
             "id": d.id,
@@ -180,7 +184,7 @@ def install_packages(site: Path, version: str, *options: str):
     )
 
 
-def prepare_app(app: Path, guest: str, pytest_args: List[str]):
+def prepare_app(app: Path, guest: str, pytest_args: list[str]):
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     for tree in ("smartie", "tests/hardware"):
         shutil.copytree(REPO / tree, app / tree, ignore=ignore)
@@ -199,7 +203,7 @@ def qemu_binary() -> str:
     return found
 
 
-def base_args(memory: str) -> List[str]:
+def base_args(memory: str) -> list[str]:
     return [
         qemu_binary(),
         *("-accel", "kvm", "-accel", "tcg"),
@@ -208,7 +212,7 @@ def base_args(memory: str) -> List[str]:
     ]
 
 
-def drive_args(guest: str, workdir: Path, cdrom: Path) -> List[str]:
+def drive_args(guest: str, workdir: Path, cdrom: Path) -> list[str]:
     args = ["-device", "qemu-xhci,id=xhci"]
     for drive in drives_for(guest):
         if not drive.devices:
@@ -216,8 +220,10 @@ def drive_args(guest: str, workdir: Path, cdrom: Path) -> List[str]:
         if drive.kind == "atapi":
             args += [
                 "-drive",
-                f"file={cdrom},if=none,id={drive.id},format=raw,media=cdrom,"
-                "readonly=on",
+                (
+                    f"file={cdrom},if=none,id={drive.id},format=raw,media=cdrom,"
+                    "readonly=on"
+                ),
             ]
         else:
             backing = workdir / f"{drive.id}.img"
@@ -232,12 +238,14 @@ def drive_args(guest: str, workdir: Path, cdrom: Path) -> List[str]:
     return args
 
 
-def run_guest(args: List[str], status_file: Path, timeout: int) -> int:
+def run_guest(args: list[str], status_file: Path, timeout: int) -> int:
     """The guest sends logs over COM1 and its exit code over COM2."""
     status_file.write_text("")
     args = [*args, "-serial", "stdio", "-serial", f"file:{status_file}"]
     try:
-        result = subprocess.run(args, stdin=subprocess.DEVNULL, timeout=timeout)
+        result = subprocess.run(
+            args, stdin=subprocess.DEVNULL, timeout=timeout, check=False
+        )
     except subprocess.TimeoutExpired:
         print(f"\nThe guest didn't finish within {timeout} seconds.")
         return 124

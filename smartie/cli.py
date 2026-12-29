@@ -4,7 +4,7 @@ import sys
 
 import click
 from rich import box
-from rich.console import Console, Group, group
+from rich.console import Console
 from rich.table import Table
 
 import smartie
@@ -12,79 +12,60 @@ from smartie import ata, nvme, scsi
 from smartie.database import DRIVE_DATABASE, get_matching_drive_entries
 from smartie.device import get_all_devices
 from smartie.structures import c_uint128, embed_bytes
-from smartie.util import grouper_it
 
 
-@group()
-def print_structure(structure: ctypes.Structure, *, indent=0):
-    """
-    Pretty prints a ctypes.Structure.
-    """
+def _hex_table(data: bytes) -> Table:
+    table = Table(show_header=False)
+    table.add_column("Hex", no_wrap=True, style="green")
+    table.add_column("ASCII", no_wrap=True, style="white")
+    for start in range(0, len(data), 20):
+        chunk = data[start : start + 20]
+        table.add_row(
+            chunk.hex(" ").upper(),
+            "".join(chr(b) if 32 <= b <= 126 else "." for b in chunk),
+        )
+    return table
+
+
+def print_structure(structure: ctypes.Structure) -> Table:
+    """Render fields with their bit offsets."""
+    table = Table(show_lines=True)
+    table.add_column("Offset", style="white italic")
+    table.add_column("Name", style="magenta")
+    table.add_column("Value")
+
     offset = 0
-
-    t = Table(show_lines=True)
-    t.add_column("Offset", style="white italic", justify="left")
-    t.add_column("Name", style="magenta")
-    t.add_column("Value")
-
-    for field in structure._fields_:  # noqa
-        if len(field) == 3:
-            # If the field has a 3rd part, it's a bitfield, with the 3rd part
-            # being the bit count.
-            name, type_, bitcount = field
-        else:
-            name, type_ = field
-            bitcount = ctypes.sizeof(type_) * 8
-
+    for name, field_type, *bits in structure._fields_:
+        width = bits[0] if bits else ctypes.sizeof(field_type) * 8
         value = getattr(structure, name)
-
+        cell: Table | str
         if isinstance(value, ctypes.Array):
-            array_table = Table(show_header=False)
-            array_table.add_column("Hex", no_wrap=True, style="green")
-            array_table.add_column("ASCII", no_wrap=True, style="white")
-
-            for chunk in grouper_it(20, bytearray(value)):
-                chunk = list(chunk)
-
-                array_table.add_row(
-                    " ".join(f"{byte:02X}" for byte in chunk),
-                    "".join(
-                        chr(byte) if 32 <= byte <= 126 else "."
-                        for byte in chunk
-                    ),
-                )
-
-            t.add_row(
-                f"[{offset:03}:{offset + bitcount:03}]", name, array_table
-            )
-        elif isinstance(value, c_uint128):
-            t.add_row(
-                f"[{offset:03}:{offset + bitcount:03}]",
-                name,
-                f"0x{int(value):03X}",
-            )
-        elif isinstance(value, ctypes.Structure):
-            t.add_row(
-                f"[{offset:03}:{offset + bitcount:03}]",
-                name,
-                Group(print_structure(value, indent=indent + 2)),
-            )
-        elif value is None:
-            t.add_row(
-                f"[{offset:03}:{offset + bitcount:03}]",
-                name,
-                "None",
-            )
+            cell = _hex_table(bytes(value))
+        elif isinstance(value, ctypes.Structure) and not isinstance(
+            value, c_uint128
+        ):
+            cell = print_structure(value)
         else:
-            t.add_row(
-                f"[{offset:03}:{offset + bitcount:03}]",
-                name,
-                f"0x{int(value):03X}",
-            )
+            cell = "None" if value is None else f"0x{int(value):03X}"
+        table.add_row(f"[{offset:03}:{offset + width:03}]", name, cell)
+        offset += width
+    return table
 
-        offset += bitcount
 
-    yield t
+def _summary(readings) -> dict:
+    return {
+        "path": readings.device.path,
+        "model": readings.model,
+        "serial": readings.serial,
+        "temperature": readings.temperature,
+    }
+
+
+def _list_devices():
+    for device in get_all_devices():
+        with device:
+            info = _summary(device._readings())
+        yield info
 
 
 @click.group()
@@ -105,14 +86,13 @@ def enumerate_command():
     table.add_column("Serial", style="blue")
     table.add_column("Temperature")
 
-    for device in get_all_devices():
-        with device:
-            table.add_row(
-                device.path,
-                device.model,
-                device.serial,
-                f"{device.temperature}",
-            )
+    for info in _list_devices():
+        table.add_row(
+            info["path"],
+            info["model"],
+            info["serial"],
+            str(info["temperature"]),
+        )
 
     console = Console()
     console.print(table)
@@ -126,19 +106,20 @@ def details_command(path: str):
     """
 
     def blocks_to_gb(blocks: int) -> float:
-        return blocks * 1000 * 512 / 1000 / 1000 / 1000
+        return blocks * 512 / 1_000_000
 
     details_table = Table(show_header=False)
     details_table.add_column("Key", style="magenta")
     details_table.add_column("Value", style="green")
 
     with smartie.open(path) as device:
-        details_table.add_row("Model Number", device.model)
-        details_table.add_row("Serial Number", device.serial)
-        details_table.add_row("Temperature", f"{device.temperature}C")
+        readings = device._readings()
+        details_table.add_row("Model Number", readings.model)
+        details_table.add_row("Serial Number", readings.serial)
+        details_table.add_row("Temperature", f"{readings.temperature}C")
 
         smart_table = Table(title="SMART Attributes", title_style="magenta")
-        if isinstance(device, scsi.SCSIDevice):
+        if isinstance(readings, scsi._SCSIReadings):
             smart_table.add_column("ID", style="white")
             smart_table.add_column("Name", style="magenta")
             smart_table.add_column("Current", style="green", justify="right")
@@ -146,7 +127,7 @@ def details_command(path: str):
             smart_table.add_column("Threshold", style="yellow", justify="right")
             smart_table.add_column("Unit", style="italic white")
 
-            for entry in device.smart_table.values():
+            for entry in readings.smart_table.values():
                 smart_table.add_row(
                     str(entry.id),
                     entry.name,
@@ -155,19 +136,15 @@ def details_command(path: str):
                     str(entry.threshold),
                     entry.unit.name,
                 )
-        elif isinstance(device, nvme.NVMeDevice):
+        else:
             smart_table.add_column("Name", style="magenta")
             smart_table.add_column("Value", style="green", justify="right")
 
-            smart = device.execute(nvme.SmartLog()).data
-
-            # We only show a selection of attributes, as the full list is
-            # not terribly useful.
+            smart = readings.smart_log
             smart_table.add_row(
                 "Critical Warning",
                 print_structure(smart.critical_warning),
             )
-            smart_table.add_row("Temperature", f"{smart.temperature - 273}C")
             smart_table.add_row("Available Spare", f"{smart.available_spare}%")
             smart_table.add_row(
                 "Available Spare Threshold",
@@ -331,7 +308,7 @@ def db_matches_command(path: str):
             for f in match.filters:
                 filter_table.add_row(
                     f.__class__.__name__,
-                    f if isinstance(f, str) else f.pattern,  # noqa
+                    f if isinstance(f, str) else f.pattern,
                 )
 
             t.add_row(match.name, filter_table)
@@ -352,19 +329,7 @@ def api_list_command():
     """
     List all devices in the system.
     """
-    results = []
-    for device in get_all_devices():
-        with device:
-            results.append(
-                {
-                    "path": device.path,
-                    "model": device.model,
-                    "serial": device.serial,
-                    "temperature": device.temperature,
-                }
-            )
-
-    print(json.dumps(results, indent=4, sort_keys=True))
+    print(json.dumps(list(_list_devices()), indent=4, sort_keys=True))
 
 
 @api_group.command("get")
@@ -373,17 +338,12 @@ def api_get_command(path: str):
     """
     Get detailed information about a specific device.
     """
-    result: dict = {}
     with smartie.open(path) as device:
-        result["path"] = device.path
-        result["model"] = device.model
-        result["serial"] = device.serial
-        result["temperature"] = device.temperature
-
-        if isinstance(device, scsi.SCSIDevice):
-            result["smart"] = {}
-            for entry in device.smart_table.values():
-                result["smart"][entry.id] = {
+        readings = device._readings()
+        result = _summary(readings)
+        if isinstance(readings, scsi._SCSIReadings):
+            result["smart"] = {
+                entry.id: {
                     "id": entry.id,
                     "current": entry.current_value,
                     "worst": entry.worst_value,
@@ -391,7 +351,9 @@ def api_get_command(path: str):
                     "unit": entry.unit.name,
                     "flags": entry.flags,
                 }
-        elif isinstance(device, nvme.NVMeDevice):
-            result["smart"] = device.smart_table
+                for entry in readings.smart_table.values()
+            }
+        else:
+            result["smart"] = readings.smart_table
 
     print(json.dumps(result, indent=4, sort_keys=True))

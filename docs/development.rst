@@ -13,3 +13,10 @@ or ``qemu-img`` for Windows.
     uv run --group vm pytest --vm windows
 
 See ``uv run pytest --help`` for options.
+
+Releases
+--------
+
+Use ``uv version --bump patch``, ``minor`` or ``major`` to update
+``pyproject.toml``. Commit and tag the change separately. Publishing the
+GitHub release uploads the package to PyPI and builds the documentation.

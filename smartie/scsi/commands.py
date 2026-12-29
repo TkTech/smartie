@@ -3,7 +3,7 @@
 import ctypes
 import struct
 from dataclasses import dataclass
-from typing import Literal, Union, overload
+from typing import Literal, overload
 
 from smartie.commands import Command as BaseCommand
 from smartie.commands import Read, T, Write, uint
@@ -56,7 +56,7 @@ class Inquiry(Command[T]):
 
     @overload
     def __init__(
-        self: "Inquiry[Union[bytes, InquiryResponse]]",
+        self: "Inquiry[bytes | InquiryResponse]",
         *,
         evpd: bool,
         page_code: int = 0,

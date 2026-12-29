@@ -122,34 +122,17 @@ class CommandFlags(ctypes.Structure):
     _layout_ = "ms"
     _pack_ = 1
     _fields_ = [
-        # If set, determines how the transfer length is specified.
         ("t_length", ctypes.c_ubyte, 2),
-        # 0 if the t_length is in bytes, 1 if the t_length is in blocks.
-        # Ignored if t_length is 0.
-        ("byt_blok", ctypes.c_ubyte, 1),
-        # If set to 0, the transfer is from the client to the ATA device.
-        # If set to 1, the transfer is from the ATA device to the client.
-        ("t_dir", ctypes.c_ubyte, 1),
+        ("byt_blok", ctypes.c_ubyte, 1),  # 0 = bytes, 1 = blocks
+        ("t_dir", ctypes.c_ubyte, 1),  # 1 = device to host
         ("t_type", ctypes.c_ubyte, 1),
-        # If set, the ATA device will copy the ATA register information to the
-        # sense data even when no error occurs.
-        ("ck_cond", ctypes.c_ubyte, 1),
-        # The number of seconds to wait for the device to become ready after
-        # issuing an ATA command to a PATA device that may cause it to be in
-        # an unusable state.
+        ("ck_cond", ctypes.c_ubyte, 1),  # Return registers even on success.
         ("off_line", ctypes.c_ubyte, 2),
     ]
 
 
 class Command12(ctypes.BigEndianStructure):
-    """
-    A 12-byte SCSI/ATA passthrough command.
-
-    .. note::
-
-        The contents of this structure are documented in 04-262r8.pdf, section
-        13.2.2.
-    """
+    """ATA PASS-THROUGH (12), 04-262r8 section 13.2.2."""
 
     _layout_ = "ms"
     _pack_ = 1
@@ -180,14 +163,7 @@ class Command12(ctypes.BigEndianStructure):
 
 
 class Command16(ctypes.BigEndianStructure):
-    """
-    A 16-byte SCSI/ATA passthrough command.
-
-    .. note::
-
-        The contents of this structure are documented in 04-262r8.pdf, section
-        13.2.3.
-    """
+    """ATA PASS-THROUGH (16), 04-262r8 section 13.2.3."""
 
     _layout_ = "ms"
     _pack_ = 1
@@ -264,14 +240,7 @@ class IdentifyResponse(ctypes.Structure):
 
 
 class SmartDataEntry(ctypes.Structure):
-    """
-    An entry in the SMART attribute table.
-
-    .. note::
-
-        The specification calls this field vendor specific, but its format is
-        very consistent.
-    """
+    """Common 12-byte layout for vendor-specific SMART attributes."""
 
     _layout_ = "ms"
     _pack_ = 1

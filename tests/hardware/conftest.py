@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 
@@ -19,13 +19,13 @@ class Drive:
     id: str
     kind: str
     path: str
-    expect: Dict[str, Any]
+    expect: dict[str, Any]
 
     def open(self):
         return smartie.open(self.path)
 
     @cached_property
-    def smartctl(self) -> Dict[str, Any]:
+    def smartctl(self) -> dict[str, Any]:
         if platform.system() == "Windows":
             pytest.skip("The Windows guest has no smartctl")
         # smartctl also sets exit bits for drive health warnings.
@@ -33,6 +33,7 @@ class Drive:
             ["smartctl", "--json", "-a", self.path],
             capture_output=True,
             text=True,
+            check=False,
         )
         try:
             return json.loads(result.stdout)
@@ -43,7 +44,7 @@ class Drive:
             ) from exc
 
 
-def paths_by_size() -> Dict[int, str]:
+def paths_by_size() -> dict[int, str]:
     if platform.system() == "Windows":
         output = subprocess.run(
             [
@@ -66,7 +67,7 @@ def paths_by_size() -> Dict[int, str]:
     }
 
 
-def wait_for_drives(disks: Dict[int, str], timeout: int = 20) -> Dict[int, str]:
+def wait_for_drives(disks: dict[int, str], timeout: int = 20) -> dict[int, str]:
     # USB disks can appear several seconds after boot.
     deadline = time.monotonic() + timeout
     while True:
@@ -81,7 +82,7 @@ def wait_for_drives(disks: Dict[int, str], timeout: int = 20) -> Dict[int, str]:
 
 
 @lru_cache(maxsize=1)
-def find_drives() -> List[Drive]:
+def find_drives() -> list[Drive]:
     manifest = Path(__file__).with_name("manifest.json")
     if not manifest.is_file():
         raise pytest.UsageError("Missing guest drive manifest")
@@ -112,5 +113,5 @@ def pytest_generate_tests(metafunc):
 
 
 @pytest.fixture(scope="session")
-def drives() -> List[Drive]:
+def drives() -> list[Drive]:
     return find_drives()

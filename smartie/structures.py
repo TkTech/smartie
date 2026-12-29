@@ -1,13 +1,9 @@
 import ctypes
-from typing import Any, Dict
-
-from smartie.util import grouper_it
+from typing import Any
 
 
-class c_uint128(ctypes.Structure):  # noqa
-    """
-    Utility shim to make it easier to work with 128-bit integers.
-    """
+class c_uint128(ctypes.Structure):
+    """Little-endian 128-bit counter."""
 
     _layout_ = "ms"
     _pack_ = 1
@@ -30,55 +26,34 @@ class c_uint128(ctypes.Structure):  # noqa
 
 
 def swap_bytes(src):
-    # Weirdly, all the strings in the IDENTIFY response are byte swapped.
+    """Swap the bytes in each ATA IDENTIFY word."""
     src = bytearray(src)
-
     for i in range(0, len(src) - 1, 2):
-        src[i] ^= src[i + 1]
-        src[i + 1] ^= src[i]
-        src[i] ^= src[i + 1]
-
+        src[i], src[i + 1] = src[i + 1], src[i]
     return src
 
 
 def embed_bytes(data: bytes, *, indent=0, char="    ", max_width=80) -> str:
-    """
-    Pretty-prints `data` in such a way that it can be embedded cleanly in
-    a Python file.
-
-    This exists to embed SCSI commands and responses into tests.
-
-    :param data: The binary data to be formatted.
-    :param indent: The number of characters to indent each line.
-    :param char: The character to use for indentation.
-    :param max_width: The maximum length of each line.
-    :return: The formatted result.
-    """
+    """Format a bytearray as a Python expression."""
     prefix = char * indent
-    line_length = max_width - len(prefix)
-
+    width = max(1, (max_width - len(prefix + char) + 1) // 6)
     lines = "\n".join(
-        "{prefix}{line}".format(
-            prefix=char * (indent + 1),
-            line=", ".join(f"0x{byte:02X}" for byte in row),
-        )
-        for row in grouper_it(line_length // 6, data)
+        prefix + char + " ".join(f"0x{b:02X}," for b in data[i : i + width])
+        for i in range(0, len(data), width)
     )
     return f"{prefix}bytearray([\n{lines}\n{prefix}])"
 
 
-def structure_to_dict(s: ctypes.Structure) -> Dict[str, Any]:
-    """
-    Converts a `ctypes.Structure` into a dictionary.
-    """
-    result = {}
+def structure_to_dict(s: ctypes.Structure) -> dict[str, Any]:
+    """Convert nested ctypes structures to dictionaries."""
+    result: dict[str, Any] = {}
 
-    for field in s._fields_:  # noqa
+    for field in s._fields_:
         name = field[0]
         value = getattr(s, name)
 
         if isinstance(value, ctypes.Array):
-            result[name] = [v for v in value]
+            result[name] = list(value)
         elif isinstance(value, c_uint128):
             result[name] = int(value)
         elif isinstance(value, ctypes.Structure):

@@ -3,7 +3,6 @@
 import ctypes
 import struct
 from dataclasses import dataclass
-from typing import Optional
 
 from smartie.commands import Command, Read, T, Write, uint
 from smartie.nvme.structures import (
@@ -69,7 +68,7 @@ class AdminCommand(Command[T]):
             raise ValueError(f"Command requires a {size}-byte buffer")
 
     @property
-    def expected_length(self) -> Optional[int]:
+    def expected_length(self) -> int | None:
         """Transfer size encoded in a known command, if available."""
         if self.opcode == AdminOpcode.IDENTIFY:
             return 4096
@@ -117,7 +116,7 @@ class IdentifyNamespace(AdminCommand[NVMeNamespaceResponse]):
         Only Linux accepts an explicit ``nsid``.
     """
 
-    def __init__(self, nsid: Optional[int] = None):
+    def __init__(self, nsid: int | None = None):
         if nsid == 0:
             raise ValueError("Identify Namespace requires a namespace ID")
         super().__init__(

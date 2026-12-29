@@ -50,7 +50,7 @@ def main():
                 "TERM": "dumb",
             },
         )
-    except BaseException:
+    except BaseException:  # noqa: BLE001 - PID 1 must report failure and power off.
         traceback.print_exc()
 
     sys.stdout.flush()

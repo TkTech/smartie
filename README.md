@@ -12,7 +12,7 @@ Read the getting started guide and API documentation at
 https://tkte.ch/smartie/.
 
 ## Installation
-SMARTie currently requires Python 3.8 or greater.
+SMARTie requires Python 3.11 or later.
 
 ```
 pip install smartie

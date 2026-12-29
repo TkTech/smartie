@@ -1,7 +1,7 @@
 """SCSI commands, ATA pass-through and device information."""
 
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Optional, Union
+from functools import cached_property
 
 from smartie import ata
 from smartie.commands import Response, T
@@ -25,16 +25,16 @@ from smartie.scsi.structures import (
 from smartie.structures import swap_bytes
 
 __all__ = (
-    "SCSIDevice",
-    "SCSIResponse",
     "Command",
+    "DeviceType",
     "Inquiry",
     "LogSense",
     "ReadCapacity16",
-    "TestUnitReady",
-    "DeviceType",
+    "SCSIDevice",
+    "SCSIResponse",
     "SenseKey",
     "StatusCode",
+    "TestUnitReady",
 )
 
 
@@ -53,11 +53,11 @@ def _parse_sense(raw):
 class SCSIResponse(Response[T]):
     """The SCSI status byte and decoded sense data, if supplied."""
 
-    status: Optional[int] = None
+    status: int | None = None
     #: Sense bytes as returned by the transport, including unknown formats.
     raw_sense: bytes = field(default=b"", repr=False)
-    sense: Optional[Union[FixedFormatSense, DescriptorFormatSense, bytes]] = (
-        field(init=False, default=None)
+    sense: FixedFormatSense | DescriptorFormatSense | bytes | None = field(
+        init=False, default=None
     )
     transport_error: bool = False
 
@@ -100,7 +100,7 @@ class SCSIResponse(Response[T]):
         self.error = SCSIError(self, message)
 
     @property
-    def ata_registers(self) -> Optional["ata.Registers"]:
+    def ata_registers(self) -> "ata.Registers | None":
         """ATA Return Descriptor, when supplied by the SCSI bridge."""
         raw = self.raw_sense
         if not isinstance(self.sense, DescriptorFormatSense) or len(raw) < 8:
@@ -143,19 +143,49 @@ class SCSIDevice(Device[Command]):
             )
         return response
 
+    def _readings(self) -> "_SCSIReadings":
+        return _SCSIReadings(self)
+
+    @property
+    def smart_table(self) -> dict[int, SMARTAttribute]:
+        return self._readings().smart_table
+
+    @property
+    def device_type(self) -> DeviceType:
+        return DeviceType(self.execute(Inquiry()).data.peripheral_device_type)
+
+    def get_filters(self) -> list[str]:
+        return self._readings().filters
+
+
+class _SCSIReadings:
+    def __init__(self, device: SCSIDevice):
+        self.device = device
+
+    @cached_property
+    def _identify(self):
+        response = ata.identify(self.device, check=False)
+        if response._ata_unavailable:
+            return None
+        response.raise_for_status()
+        return response.data
+
+    @cached_property
+    def _inquiry(self):
+        return self.device.execute(Inquiry()).data
+
     def _identity_field(self, ata_field, scsi_field):
-        response = ata.identify(self, check=False)
-        if not response._ata_unavailable:
-            response.raise_for_status()
-            value = swap_bytes(getattr(response.data, ata_field)).strip(
+        if self._identify is not None:
+            value = swap_bytes(getattr(self._identify, ata_field)).strip(
                 b" \x00"
             )
             if value:
                 return value.decode()
-        inquiry = self.execute(Inquiry()).data
-        return bytes(getattr(inquiry, scsi_field)).strip(b" \x00").decode()
+        return (
+            bytes(getattr(self._inquiry, scsi_field)).strip(b" \x00").decode()
+        )
 
-    @property
+    @cached_property
     def model(self) -> str:
         return self._identity_field("model_number", "product_identification")
 
@@ -164,49 +194,49 @@ class SCSIDevice(Device[Command]):
         return self._identity_field("serial_number", "vendor_specific_1")
 
     @property
-    def temperature(self) -> Optional[int]:
-        table = self.smart_table
-        temp = table.get(0xBE) or table.get(0xC2)
+    def temperature(self) -> int | None:
+        temp = self.smart_table.get(0xBE) or self.smart_table.get(0xC2)
         return temp.p_value if temp is not None else None
 
     @property
-    def device_type(self) -> DeviceType:
-        return DeviceType(self.execute(Inquiry()).data.peripheral_device_type)
-
-    def get_filters(self) -> List[str]:
+    def filters(self) -> list[str]:
         return ["type:ata", f"model:{self.model}"]
 
-    @property
-    def smart_table(self) -> Dict[int, SMARTAttribute]:
-        thresholds = self.execute(ata.SmartReadThresholds(), check=False)
+    @cached_property
+    def smart_table(self) -> dict[int, SMARTAttribute]:
+        thresholds = self.device.execute(ata.SmartReadThresholds(), check=False)
         if thresholds._ata_unavailable or (
             not thresholds.transport_error
             and getattr(thresholds.sense, "sense_key", None)
             == SenseKey.ABORTED_COMMAND
-            and self.device_type == DeviceType.CDROM
+            and self._inquiry.peripheral_device_type == DeviceType.CDROM
         ):
             return {}
         thresholds.raise_for_status()
         assert thresholds.data is not None
-        values = {
-            entry.attribute_id: entry.value
-            for entry in thresholds.data.entries
-            if entry.attribute_id
-        }
-        attributes = get_drive_entry(self.get_filters()).smart_attributes
-        smart = self.execute(ata.SmartReadData()).data
-        result = {}
-        for entry in smart.attributes:
-            if not entry.id:
-                break
-            attribute = attributes.get(entry.id) or SMARTAttribute(
-                "UNKNOWN", entry.id
-            )
-            result[entry.id] = replace(
-                attribute,
-                flags=entry.flags,
-                current_value=entry.current,
-                worst_value=entry.worst,
-                threshold=values.get(entry.id),
-            )
-        return result
+        attributes = get_drive_entry(self.filters).smart_attributes
+        smart = self.device.execute(ata.SmartReadData()).data
+        return _parse_smart(smart, thresholds.data, attributes)
+
+
+def _parse_smart(smart, thresholds, attributes) -> dict[int, SMARTAttribute]:
+    values = {
+        entry.attribute_id: entry.value
+        for entry in thresholds.entries
+        if entry.attribute_id
+    }
+    result = {}
+    for entry in smart.attributes:
+        if not entry.id:
+            continue
+        attribute = attributes.get(entry.id) or SMARTAttribute(
+            "UNKNOWN", entry.id
+        )
+        result[entry.id] = replace(
+            attribute,
+            flags=entry.flags,
+            current_value=entry.current,
+            worst_value=entry.worst,
+            threshold=values.get(entry.id),
+        )
+    return result

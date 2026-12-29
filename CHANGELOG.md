@@ -14,6 +14,8 @@ commands, custom requests, and inspecting failures with `check=False`.
 
 ### Upgrading from 4.x
 
+- SMARTie requires Python 3.11 or later. The internal
+  `smartie.util.grouper_it` helper has been removed.
 - Use `with smartie.open(path) as device:` and `device.execute(command)`.
   The protocol classes replace the per-platform device subclasses.
   Use `scsi.Command` and `nvme.AdminCommand` for raw requests in place of
@@ -50,6 +52,9 @@ commands, custom requests, and inspecting failures with `check=False`.
 
 ### Fixes
 
+- Linux detects the drive protocol through symlinks. Multiline
+  `dump --display bytearray` output is valid Python. Empty ATA SMART
+  slots no longer hide later attributes.
 - Windows accepts bare drive letters such as `E:`. Empty optical drives
   remain visible in `smartie enumerate` and `smartie api list`. Discovery
   continues for other drives. [#20][20] [#21][21]
@@ -78,7 +83,7 @@ commands, custom requests, and inspecting failures with `check=False`.
 ### Development
 
 The test suite now runs against emulated drives in QEMU. CI runs the Linux
-guest on Python 3.11–3.14. See the [development guide](docs/development.rst)
+guest on Python 3.11–3.15. See the [development guide](docs/development.rst)
 for local Linux and Windows test runs.
 
 [8]: https://github.com/TkTech/smartie/issues/8

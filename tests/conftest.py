@@ -1,31 +1,33 @@
 import argparse
+from typing import Any
 
 import pytest
 
-OPTIONS = {
-    "--vm": dict(
-        choices=["linux", "windows"],
-        default="linux",
-        help="guest OS for the emulated drives (default: linux)",
-    ),
-    "--vm-kernel": dict(
-        metavar="RELEASE",
-        help="another installed kernel for --vm linux, as in /lib/modules",
-    ),
-    "--vm-debug": dict(
-        action="store_true", help="show kernel messages with --vm linux"
-    ),
-    "--vm-timeout": dict(
-        type=int,
-        default=600,
-        metavar="SECONDS",
-        help="give up on the tests after this long (default: 600)",
-    ),
-    "--accept-eula": dict(
-        action="store_true",
-        help="accept Microsoft's license terms, to let --vm windows install "
+OPTIONS: dict[str, dict[str, Any]] = {
+    "--vm": {
+        "choices": ["linux", "windows"],
+        "default": "linux",
+        "help": "guest OS for the emulated drives (default: linux)",
+    },
+    "--vm-kernel": {
+        "metavar": "RELEASE",
+        "help": "another installed kernel for --vm linux, as in /lib/modules",
+    },
+    "--vm-debug": {
+        "action": "store_true",
+        "help": "show kernel messages with --vm linux",
+    },
+    "--vm-timeout": {
+        "type": int,
+        "default": 600,
+        "metavar": "SECONDS",
+        "help": "give up on the tests after this long (default: 600)",
+    },
+    "--accept-eula": {
+        "action": "store_true",
+        "help": "accept Microsoft's license terms, to let --vm windows install "
         "an evaluation copy of Windows Server",
-    ),
+    },
 }
 
 

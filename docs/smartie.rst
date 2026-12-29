@@ -27,4 +27,3 @@ Submodules
    smartie.database
    smartie.device
    smartie.structures
-   smartie.util

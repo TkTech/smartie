@@ -7,25 +7,33 @@ on:
       - dev
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make lint
+      - run: make docs
+
   hardware:
     name: Testing emulated drives
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     env:
       UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
-      - uses: actions/checkout@v4.1.6
-
-      - name: Install uv
-        run: pip install uv
-
-      - name: Building docs
-        run: uv run --all-extras make -C docs html
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # The Azure kernel lacks some of the emulated storage drivers.
       - name: Installing QEMU and a kernel

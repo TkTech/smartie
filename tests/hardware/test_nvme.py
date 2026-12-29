@@ -60,6 +60,7 @@ def test_unsupported_log_page(nvme):
         response.raise_for_status()
     assert deferred.value is response.error
     if WINDOWS:
+        assert isinstance(error.value, OSError)
         assert error.value.winerror == response.error.winerror == 1117
     else:
         assert response.error.response is response

@@ -2,8 +2,13 @@ import platform
 
 import pytest
 
-from smartie import SCSIError
-from smartie.ata import SmartReturnStatus, SmartStatus
+from smartie import SCSIError, scsi
+from smartie.ata import (
+    SmartReadData,
+    SmartReadThresholds,
+    SmartReturnStatus,
+    SmartStatus,
+)
 from smartie.scsi import Command, Inquiry, SCSIResponse
 from smartie.scsi import TestUnitReady as Ready
 from smartie.scsi.structures import (
@@ -51,6 +56,15 @@ def test_ata_smart_matches_smartctl(ata):
         id_: (a.current_value, a.worst_value, a.threshold, a.flags)
         for id_, a in table.items()
     } == expected
+
+
+def test_sparse_smart_table(ata):
+    with ata.open() as device:
+        data = device.execute(SmartReadData()).data
+        thresholds = device.execute(SmartReadThresholds()).data
+    data.attributes[0].id = 0
+    table = scsi._parse_smart(data, thresholds, {})
+    assert 0 not in table and data.attributes[1].id in table
 
 
 def test_ata_smart_table(ata):

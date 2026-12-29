@@ -1,3 +1,4 @@
+import ast
 import ctypes
 import errno
 import json
@@ -21,8 +22,8 @@ linux_only = pytest.mark.skipif(
 def run_cli(*args, binary=False):
     result = subprocess.run(
         [sys.executable, "-c", "from smartie.cli import cli; cli()", *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
+        check=False,
         encoding=None if binary else "utf-8",
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
@@ -34,6 +35,20 @@ def test_enumerates_every_drive(drives):
     # Optical drives are only listed on Windows.
     expected = {d.path for d in drives if d.kind != "atapi"}
     assert expected <= {d.path for d in get_all_devices()}
+
+
+@linux_only
+@pytest.mark.parametrize(
+    "kind,alias",
+    [("nvme", "disk"), ("ata", "nvme0")],
+    ids=["neutral", "misleading"],
+)
+def test_device_alias(drives, tmp_path, kind, alias):
+    drive = next(d for d in drives if d.kind == kind)
+    path = tmp_path / alias
+    path.symlink_to(drive.path)
+    with smartie.open(path) as device:
+        assert device.model == drive.expect["model"]
 
 
 def test_model(drive):
@@ -90,9 +105,8 @@ def test_missing_device():
         if platform.system() == "Windows"
         else "/dev/sd-missing"
     )
-    with pytest.raises(FileNotFoundError):
-        with smartie.open(path):
-            pass
+    with pytest.raises(FileNotFoundError), smartie.open(path):
+        pass
 
 
 @pytest.mark.skipif(
@@ -106,6 +120,7 @@ def test_empty_cdrom_by_letter():
         and not os.path.exists(path)
     )
     with smartie.open(root[:2]) as device:
+        assert isinstance(device, scsi.SCSIDevice)
         assert device.device_type == DeviceType.CDROM
         assert device.model == "QEMU CD-ROM"
         assert device.smart_table == {}
@@ -127,6 +142,7 @@ def test_not_a_drive(path, tmp_path):
             device.execute(command)
         response = device.execute(command, check=False)
     assert not response
+    assert isinstance(response.error, OSError)
     assert response.error.errno == errno.ENOTTY
     assert response.error.filename == str(path)
     assert error.value.errno == errno.ENOTTY
@@ -140,7 +156,9 @@ def test_without_root(drive):
         "try: smartie.open(sys.argv[1]).__enter__()\n"
         "except PermissionError: sys.exit(42)\n"
     )
-    result = subprocess.run([sys.executable, "-c", script, drive.path])
+    result = subprocess.run(
+        [sys.executable, "-c", script, drive.path], check=False
+    )
     assert result.returncode == 42
 
 
@@ -176,3 +194,13 @@ def test_cli_dump(drive):
     name = "inquiry" if drive.kind == "scsi" else "identify"
     raw = run_cli("dump", drive.path, name, "--display", "raw", binary=True)
     assert raw == expected
+
+
+def test_bytearray_dump(drives):
+    drive = next(d for d in drives if d.kind == "nvme")
+    source = run_cli("dump", drive.path, "identify", "--display", "bytearray")
+    with drive.open() as device:
+        expected = device.execute(nvme.IdentifyController()).raw
+    call = ast.parse(source, mode="eval").body
+    assert call.func.id == "bytearray"
+    assert bytes(ast.literal_eval(call.args[0])) == expected

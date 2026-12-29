@@ -123,7 +123,7 @@ def test_transfer_buffers():
     assert cmd.direction == Direction.WRITE
     assert cmd.write == b"data"
     with pytest.raises(AttributeError):
-        cmd.length = 1
+        cmd.length = 1  # pyrefly: ignore[read-only]
     vendor = smartie.nvme.AdminCommand(0xC1, cdw15=0x12345678, write=b"a\0b")
     assert bytes(vendor)[60:] == bytes.fromhex("78 56 34 12")
     assert vendor.length == 3

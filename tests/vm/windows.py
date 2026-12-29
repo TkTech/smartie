@@ -9,7 +9,6 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import List
 
 from tests.vm import machine
 
@@ -30,13 +29,13 @@ ISO_URL = (
 )
 ISO_SHA256 = "3e4fa6d8507b554856fc9ca6079cc402df11a8b79344871669f0251535255325"
 
-PYTHON_VERSION = "3.13.0"
+PYTHON_VERSION = "3.14.11"
 PYTHON_URL = (
     f"https://www.python.org/ftp/python/{PYTHON_VERSION}/"
     f"python-{PYTHON_VERSION}-embed-amd64.zip"
 )
 PYTHON_SHA256 = (
-    "01c32d0737432240adcf0bbc1d32327f0976d3a1e1427774bc8febc8f1c03111"
+    "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 )
 
 
@@ -92,7 +91,7 @@ def make_iso(source: Path, dest: Path):
     iso.close()
 
 
-def windows_args(disk: Path, bus: str, workdir: Path) -> List[str]:
+def windows_args(disk: Path, bus: str, workdir: Path) -> list[str]:
     return [
         *("-smp", "4"),
         *("-drive", f"file={disk},if=none,id=system,format=qcow2"),
@@ -167,7 +166,7 @@ def ensure_image(accept_eula: bool):
     build()
 
 
-def make_payload(dest: Path, pytest_args: List[str]):
+def make_payload(dest: Path, pytest_args: list[str]):
     root = dest / "smartie"
     machine.prepare_app(root / "app", machine.WINDOWS, pytest_args)
 
@@ -183,7 +182,7 @@ def make_payload(dest: Path, pytest_args: List[str]):
     copy_for_windows(GUEST / "run.cmd", root / "run.cmd")
 
 
-def run(pytest_args: List[str], timeout: int, accept_eula: bool) -> int:
+def run(pytest_args: list[str], timeout: int, accept_eula: bool) -> int:
     require_pycdlib()
     ensure_image(accept_eula)
     with tempfile.TemporaryDirectory(prefix="run-", dir=CACHE) as tmp:

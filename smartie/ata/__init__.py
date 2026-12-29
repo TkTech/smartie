@@ -18,17 +18,17 @@ from smartie.ata.structures import (
 
 __all__ = (
     "Identify",
-    "identify",
+    "Opcode",
+    "PacketOpcode",
     "PassThrough16",
+    "Protocol",
+    "Registers",
+    "SmartFeature",
     "SmartReadData",
     "SmartReadThresholds",
     "SmartReturnStatus",
-    "Opcode",
-    "PacketOpcode",
-    "Protocol",
-    "SmartFeature",
     "SmartStatus",
-    "Registers",
+    "identify",
 )
 
 

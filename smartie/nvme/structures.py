@@ -62,19 +62,15 @@ class SMARTPageResponse(ctypes.Structure):
     _layout_ = "ms"
     _pack_ = 1
     _fields_ = [
-        # Flags for any critical warnings.
         ("critical_warning", SMARTCriticalWarning),
-        # A composite of the temperature in Kelvin. How this is calculated is
-        # not really defined, and may be an average of multiple sensors.
-        ("temperature", ctypes.c_ushort),
+        ("temperature", ctypes.c_ushort),  # Composite temperature in kelvin.
         ("available_spare", ctypes.c_ubyte),
         ("available_spare_threshold", ctypes.c_ubyte),
         ("percent_used", ctypes.c_ubyte),
         ("endurance_group_critical_warning_summary", ctypes.c_ubyte),
         ("reserved_1", ctypes.c_ubyte * 25),
-        # The number of 512-byte data units read, in thousands.
+        # Both counters use units of 1,000 × 512 bytes.
         ("data_units_read", c_uint128),
-        # The number of 512-byte data units written, in thousands.
         ("data_units_written", c_uint128),
         ("host_read_commands", c_uint128),
         ("host_write_commands", c_uint128),

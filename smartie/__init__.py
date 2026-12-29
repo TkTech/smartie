@@ -5,10 +5,10 @@ from smartie.device import get_device as open
 from smartie.errors import NVMeError, SCSIError, SmartieError
 
 __all__ = (
-    "open",
-    "Response",
     "Direction",
-    "SmartieError",
-    "SCSIError",
     "NVMeError",
+    "Response",
+    "SCSIError",
+    "SmartieError",
+    "open",
 )

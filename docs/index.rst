@@ -63,25 +63,15 @@ Use the :doc:`low-level API <guide/low_level>` to issue a specific command:
 Supported Platforms
 -------------------
 
-.. list-table::
-   :header-rows: 1
-
-   * - OS
-     - Device Discovery
-     - SCSI/ATA Supported
-     - NVMe Supported
-   * - Linux
-     - Yes
-     - Yes
-     - Yes
-   * - Windows
-     - Yes
-     - Yes
-     - Yes
-   * - OS X
-     - Yes
-     - In-progress
-     - N/A
++---------+------------------+--------------------+----------------+
+| OS      | Device Discovery | SCSI/ATA Supported | NVMe Supported |
++=========+==================+====================+================+
+| Linux   | Yes              | Yes                | Yes            |
++---------+------------------+--------------------+----------------+
+| Windows | Yes              | Yes                | Yes            |
++---------+------------------+--------------------+----------------+
+| OS X    | No hardware available to developer :(                  |
++---------+------------------+--------------------+----------------+
 
 
 .. toctree::

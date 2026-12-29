@@ -3,7 +3,7 @@
 import ctypes
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any, Generic, Optional, Type, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, cast
 
 from smartie.errors import SmartieError
 
@@ -16,10 +16,8 @@ else:
 
     T = TypeVar("T")
 
-Read = Union[int, Type[ctypes.Structure], None]
-Write = Union[
-    bytes, bytearray, memoryview, ctypes.Array, ctypes.Structure, None
-]
+Read = int | type[ctypes.Structure] | None
+Write = bytes | bytearray | memoryview | ctypes.Array | ctypes.Structure | None
 
 
 class Direction(Enum):
@@ -38,8 +36,8 @@ def uint(value: int, bits: int, name: str) -> int:
 class Command(Generic[T]):
     """A reusable request. Each execution allocates its own transfer buffer."""
 
-    response_type: Optional[Type[ctypes.Structure]]
-    write: Optional[bytes]
+    response_type: type[ctypes.Structure] | None
+    write: bytes | None
     length: int
 
     def __init__(self, read: Read = None, write: Write = None):
@@ -92,10 +90,10 @@ class Response(Generic[T]):
     #: Read buffer before decoding or padding.
     raw: bytes = field(default=b"", repr=False)
     #: Transfer size in bytes, or ``None`` when unknown.
-    bytes_transferred: Optional[int] = 0
+    bytes_transferred: int | None = 0
     platform_header: Any = field(default=None, repr=False)
     #: Exception raised by :meth:`raise_for_status`, or ``None`` on success.
-    error: Optional[Union[SmartieError, OSError]] = None
+    error: SmartieError | OSError | None = None
 
     @property
     def succeeded(self) -> bool:
@@ -109,7 +107,7 @@ class Response(Generic[T]):
         if self.error is not None:
             raise self.error
 
-    def _complete(self, buffer, transferred: Optional[int]) -> None:
+    def _complete(self, buffer, transferred: int | None) -> None:
         if (
             transferred is not None
             and not 0 <= transferred <= self.command.length
@@ -122,6 +120,6 @@ class Response(Generic[T]):
         if not self.succeeded:
             return
         try:
-            self.data = self.command._decode(self.raw)
+            self.data = cast(T, self.command._decode(self.raw))
         except OSError as error:
             self.error = error.with_traceback(None)

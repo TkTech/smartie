@@ -10,8 +10,8 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Dict, Iterable, List, Set
 
 from tests.vm import machine
 
@@ -47,7 +47,7 @@ class Initramfs:
     """Minimal writer for the kernel's newc archive format."""
 
     def __init__(self):
-        self._entries: Dict[str, tuple] = {}
+        self._entries: dict[str, tuple] = {}
 
     def _add(self, path: str, mode: int, data: bytes, mtime: int = 0):
         path = os.path.normpath(path).strip("/")
@@ -112,9 +112,9 @@ class Initramfs:
         f.write(b"\x00" * (-len(data) % 4))
 
 
-def shared_libraries(binaries: List[Path]) -> Set[Path]:
+def shared_libraries(binaries: list[Path]) -> set[Path]:
     output = subprocess.run(
-        ["ldd", *map(str, binaries)], capture_output=True, text=True
+        ["ldd", *map(str, binaries)], capture_output=True, text=True, check=True
     ).stdout
     # Keep both paths in ldd output. ELF binaries may name the loader by an alias.
     return {
@@ -125,7 +125,7 @@ def shared_libraries(binaries: List[Path]) -> Set[Path]:
     }
 
 
-def module_files(release: str) -> List[Path]:
+def module_files(release: str) -> list[Path]:
     """Return kernel modules in dependency order."""
     root = Path("/lib/modules") / release
 
@@ -143,7 +143,7 @@ def module_files(release: str) -> List[Path]:
         for line in (root / "modules.builtin").read_text().splitlines()
     }
 
-    ordered: Dict[str, None] = {}
+    ordered: dict[str, None] = {}
 
     def visit(path: str):
         if path in ordered:
@@ -163,7 +163,7 @@ def module_files(release: str) -> List[Path]:
     return [root / path for path in ordered]
 
 
-def build_initramfs(path: Path, release: str, pytest_args: List[str]):
+def build_initramfs(path: Path, release: str, pytest_args: list[str]):
     fs = Initramfs()
     for directory in ("proc", "sys", "dev", "tmp", "root"):
         fs.mkdir(directory)
@@ -245,7 +245,7 @@ def kernel_arguments(debug: bool) -> str:
 
 
 def run(
-    kernel: str, pytest_args: List[str], timeout: int, debug: bool = False
+    kernel: str, pytest_args: list[str], timeout: int, debug: bool = False
 ) -> int:
     release = kernel or platform.release()
     image = find_kernel(release)
