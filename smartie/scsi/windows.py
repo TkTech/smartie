@@ -65,15 +65,13 @@ class WindowsSCSIDevice(WindowsDevice, SCSIDevice):
 
         if result == 0:
             raise ctypes.WinError(ctypes.get_last_error())
-        
-        self.parse_sense(bytearray(header_with_buffer.sense))
 
+        sense = self.parse_sense(header_with_buffer.sense)
         return SCSIResponse(
-            succeeded=(
-                header_with_buffer.sptd.scsi_status == 0
-                or header_with_buffer.sptd.scsi_status == 2
+            succeeded=self._command_succeeded(
+                header_with_buffer.sptd.scsi_status, sense
             ),
-            sense=self.parse_sense(bytearray(header_with_buffer.sense)),
+            sense=sense,
             platform_header=header_with_buffer,
             command=command,
             bytes_transferred=header_with_buffer.sptd.data_transfer_length,

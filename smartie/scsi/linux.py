@@ -10,7 +10,6 @@ from smartie.scsi.structures import (
     IOCTL_SG_IO,
     SGIOHeader,
     Direction,
-    StatusCode,
 )
 
 
@@ -71,13 +70,13 @@ class LinuxSCSIDevice(SCSIDevice):
             errno = ctypes.get_errno()
             raise OSError(errno, os.strerror(errno), self.path)
 
+        sense = self.parse_sense(raw_sense.raw)
         return SCSIResponse(
             succeeded=(
                 sg_io_header.host_status == 0
-                and sg_io_header.status
-                in (StatusCode.GOOD, StatusCode.CONDITION_GOOD)
+                and self._command_succeeded(sg_io_header.status, sense)
             ),
-            sense=self.parse_sense(raw_sense.raw),
+            sense=sense,
             platform_header=sg_io_header,
             command=command,
             bytes_transferred=sg_io_header.dxfer_len - sg_io_header.resid,

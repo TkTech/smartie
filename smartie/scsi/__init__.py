@@ -5,7 +5,6 @@ import ctypes
 from dataclasses import replace, dataclass
 from typing import Dict, List, Optional, Tuple, Union, Any
 
-import smartie.structures
 from smartie.database import SMARTAttribute, get_drive_entry
 from smartie.device import Device
 from smartie.scsi.errors import SenseError
@@ -14,6 +13,7 @@ from smartie.scsi.structures import (
     ATAPICommands,
     ATAProtocol,
     ATASmartFeature,
+    Command12,
     Command16,
     CommandFlags,
     DescriptorFormatSense,
@@ -27,7 +27,7 @@ from smartie.scsi.structures import (
     SenseKey,
     SmartDataResponse,
     SmartThresholdResponse,
-    Command12,
+    StatusCode,
 )
 from smartie.structures import swap_bytes
 
@@ -65,13 +65,26 @@ class SCSIResponse:
 
 
 class SCSIDevice(Device, abc.ABC):
+    @staticmethod
+    def _command_succeeded(status: int, sense) -> bool:
+        if status != StatusCode.CHECK_CONDITION:
+            return status in (StatusCode.GOOD, StatusCode.CONDITION_MET)
+
+        # CK_COND requests ATA register information even on success.
+        return (
+            sense is not None
+            and sense.sense_key == SenseKey.RECOVERED_ERROR
+            and sense.additional_sense_code == 0
+            and sense.additional_sense_code_qualifier == 0x1D
+        )
+
     @classmethod
     def parse_sense(
         cls, sense_blob
     ) -> Optional[Union[FixedFormatSense, DescriptorFormatSense]]:
         """
         Parses the sense response from an SCSI command, raising a
-        :class:`smartie.errors.SenseError` if an error occurred.
+        :class:`smartie.scsi.errors.SenseError` if an error occurred.
 
         Will return either a :class:`structures.FixedFormatSense` or a
         :class:`structures.DescriptorFormatSense` depending on the error code.
@@ -84,16 +97,18 @@ class SCSIDevice(Device, abc.ABC):
             return None
         elif error_code in (0x70, 0x71):
             sense = FixedFormatSense.from_buffer_copy(sense_blob)
-            if sense.sense_key not in (0x00, 0x01, 0x0F):
-                raise SenseError(sense.sense_key, sense=sense)
-            return sense
         elif error_code in (0x72, 0x73):
             sense = DescriptorFormatSense.from_buffer_copy(sense_blob)
-            if sense.sense_key not in (0x00, 0x01, 0x0F):
-                raise SenseError(sense.sense_key, sense=sense)
-            return sense
         else:
             raise SenseError(0, sense=sense_blob)
+
+        if sense.sense_key not in (
+            SenseKey.NO_SENSE,
+            SenseKey.RECOVERED_ERROR,
+            SenseKey.COMPLETED,
+        ):
+            raise SenseError(sense.sense_key, sense=sense)
+        return sense
 
     def issue_command(
         self,

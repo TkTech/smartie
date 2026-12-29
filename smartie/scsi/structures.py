@@ -93,17 +93,16 @@ class ATAPICommands(enum.IntEnum):
 
 
 class StatusCode(enum.IntEnum):
-    """
-    The possible values for `SGIOHeader.status`.
-    """
+    """Raw SCSI status bytes returned by SG_IO and Windows pass-through."""
 
     GOOD = 0x00
-    CHECK_CONDITION = 0x01
-    CONDITION_GOOD = 0x02
-    BUSY = 0x04
-    INTERMEDIATE_GOOD = 0x08
-    INTERMEDIATE_C_GOOD = 0x0A
-    RESERVATION_CONFLICT = 0x0C
+    CHECK_CONDITION = 0x02
+    CONDITION_MET = 0x04
+    CONDITION_GOOD = CONDITION_MET
+    BUSY = 0x08
+    INTERMEDIATE_GOOD = 0x10
+    INTERMEDIATE_C_GOOD = 0x14
+    RESERVATION_CONFLICT = 0x18
 
 
 class SenseErrorCode(enum.IntEnum):
@@ -112,8 +111,11 @@ class SenseErrorCode(enum.IntEnum):
 
 
 class SenseKey(enum.IntEnum):
+    NO_SENSE = 0x00
+    RECOVERED_ERROR = 0x01
     ILLEGAL_REQUEST = 0x05
     ABORTED_COMMAND = 0x0B
+    COMPLETED = 0x0F
 
 
 class Direction(enum.IntEnum):

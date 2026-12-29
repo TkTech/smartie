@@ -3,14 +3,46 @@ import platform
 
 import pytest
 
+from smartie.scsi import SCSIDevice
 from smartie.scsi.errors import SenseError
 from smartie.scsi.structures import (
+    ATACommands,
+    ATAProtocol,
+    ATASmartFeature,
+    Command16,
+    CommandFlags,
     DescriptorFormatSense,
     DeviceType,
     Direction,
     FixedFormatSense,
     InquiryCommand,
+    OperationCode,
+    StatusCode,
 )
+
+
+def test_scsi_status_without_sense():
+    assert SCSIDevice._command_succeeded(0x00, None)
+    assert not SCSIDevice._command_succeeded(0x02, None)
+    assert SCSIDevice._command_succeeded(0x04, None)
+    assert not SCSIDevice._command_succeeded(0x08, None)
+
+
+def test_ata_return_status(ata):
+    command = Command16(
+        operation_code=OperationCode.COMMAND_16,
+        protocol=ATAProtocol.NON_DATA,
+        flags=CommandFlags(ck_cond=True),
+        command=ATACommands.SMART,
+        features=ATASmartFeature.SMART_RETURN_STATUS,
+        lba=0xC24F00,
+    )
+    with ata.open() as device:
+        response = device.issue_command(Direction.NONE, command, None)
+    assert response.succeeded
+    if platform.system() == "Linux":
+        assert response.platform_header.status == StatusCode.CHECK_CONDITION
+        assert response.sense.additional_sense_code_qualifier == 0x1D
 
 
 def test_ata_smart_matches_smartctl(ata):
