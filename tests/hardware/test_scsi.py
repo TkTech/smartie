@@ -4,6 +4,7 @@ import pytest
 
 from smartie import SCSIError, scsi
 from smartie.ata import (
+    Registers,
     SmartReadData,
     SmartReadThresholds,
     SmartReturnStatus,
@@ -25,6 +26,24 @@ def test_scsi_status_without_sense():
     assert not SCSIResponse(command, status=0x02)
     assert SCSIResponse(command, status=0x04)
     assert not SCSIResponse(command, status=0x08)
+
+
+@pytest.mark.parametrize("status", [0x41, 0x71, 0x80, 0x81])
+def test_ata_abort(status):
+    command = SmartReadThresholds()
+    registers = Registers(error=4, status=status)
+    native = SCSIResponse(command, _registers=registers)
+    raw = bytes([0xF0, 0, 0x0B, 4, status, 0, 1, 10]) + bytes(10)
+    fixed = SCSIResponse(command, raw_sense=raw)
+    assert native._ata_aborted == fixed._ata_aborted == (status == 0x41)
+
+
+def test_abort_without_registers():
+    for raw in ("70000b044100010a00000000000000000000", "720b000000000000"):
+        response = SCSIResponse(
+            SmartReadThresholds(), raw_sense=bytes.fromhex(raw)
+        )
+        assert not response._ata_aborted
 
 
 def test_ata_return_status(ata):

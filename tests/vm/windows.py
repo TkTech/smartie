@@ -1,22 +1,16 @@
 """Install Windows Server once and run each suite on a disposable overlay."""
 
-import hashlib
-import os
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 import zipfile
 from pathlib import Path
 
 from tests.vm import machine
 
 GUEST = Path(__file__).parent / "guest/windows"
-CACHE = (
-    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    / "smartie-vm"
-)
+CACHE = machine.CACHE
 IMAGE = CACHE / "windows.qcow2"
 
 EVALUATION_DAYS = 180
@@ -39,58 +33,6 @@ PYTHON_SHA256 = (
 )
 
 
-def download(url: str, sha256: str) -> Path:
-    path = CACHE / url.rsplit("/", 1)[1]
-    if path.exists():
-        return path
-
-    CACHE.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".part")
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(url) as response, partial.open("wb") as f:
-        total = int(response.headers["Content-Length"])
-        done = 0
-        reported = -1
-        while chunk := response.read(1024 * 1024):
-            f.write(chunk)
-            digest.update(chunk)
-            done += len(chunk)
-            if done * 10 // total != reported:
-                reported = done * 10 // total
-                print(f"Downloading {path.name}: {reported * 10}%", flush=True)
-    if digest.hexdigest() != sha256:
-        partial.unlink()
-        raise SystemExit(f"{url} doesn't have the expected SHA-256.")
-    partial.rename(path)
-    return path
-
-
-def require_pycdlib():
-    try:
-        import pycdlib
-    except ImportError:
-        raise SystemExit("pycdlib is missing: uv sync --all-extras --group vm")
-    return pycdlib
-
-
-def make_iso(source: Path, dest: Path):
-    pycdlib = require_pycdlib()
-    iso = pycdlib.PyCdlib()
-    iso.new(joliet=3, vol_ident="SMARTIE")
-    iso_dirs = {source: ""}
-    # Windows uses the Joliet names. ISO 9660 names only need to be unique.
-    for i, path in enumerate(sorted(source.rglob("*"))):
-        name = "/" + path.relative_to(source).as_posix()
-        short = f"{iso_dirs[path.parent]}/{i:07}"
-        if path.is_dir():
-            iso_dirs[path] = short
-            iso.add_directory(short, joliet_path=name)
-        else:
-            iso.add_file(str(path), f"{short}.;1", joliet_path=name)
-    iso.write(str(dest))
-    iso.close()
-
-
 def windows_args(disk: Path, bus: str, workdir: Path) -> list[str]:
     return [
         *("-smp", "4"),
@@ -101,7 +43,7 @@ def windows_args(disk: Path, bus: str, workdir: Path) -> list[str]:
 
 
 def build():
-    iso = download(ISO_URL, ISO_SHA256)
+    iso = machine.download(ISO_URL, ISO_SHA256)
     with tempfile.TemporaryDirectory(prefix="build-", dir=CACHE) as tmp:
         workdir = Path(tmp)
         disk = workdir / "windows.qcow2"
@@ -113,7 +55,7 @@ def build():
         answers.mkdir()
         for name in ("autounattend.xml", "setup.cmd", "agent.cmd"):
             copy_for_windows(GUEST / name, answers / name)
-        make_iso(answers, workdir / "answers.iso")
+        machine.make_iso(answers, workdir / "answers.iso")
 
         print("Installing Windows. This takes a while, and is quiet.")
         started = time.monotonic()
@@ -170,7 +112,7 @@ def make_payload(dest: Path, pytest_args: list[str]):
     root = dest / "smartie"
     machine.prepare_app(root / "app", machine.WINDOWS, pytest_args)
 
-    with zipfile.ZipFile(download(PYTHON_URL, PYTHON_SHA256)) as z:
+    with zipfile.ZipFile(machine.download(PYTHON_URL, PYTHON_SHA256)) as z:
         z.extractall(root / "python")
     # The embedded interpreter ignores PYTHONPATH when a ._pth file exists.
     for path in (root / "python").glob("*._pth"):
@@ -183,13 +125,13 @@ def make_payload(dest: Path, pytest_args: list[str]):
 
 
 def run(pytest_args: list[str], timeout: int, accept_eula: bool) -> int:
-    require_pycdlib()
+    machine.require_pycdlib()
     ensure_image(accept_eula)
     with tempfile.TemporaryDirectory(prefix="run-", dir=CACHE) as tmp:
         workdir = Path(tmp)
         make_payload(workdir / "payload", pytest_args)
         cdrom = workdir / "payload.iso"
-        make_iso(workdir / "payload", cdrom)
+        machine.make_iso(workdir / "payload", cdrom)
 
         overlay = workdir / "overlay.qcow2"
         subprocess.run(

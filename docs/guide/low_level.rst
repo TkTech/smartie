@@ -87,6 +87,16 @@ original sense bytes.
    Windows limits CDBs to 16 bytes and rounds SCSI timeouts up to whole
    seconds, with a minimum of one second.
 
+.. note::
+
+   **FreeBSD** sends native ATA commands through CAM and exposes the returned
+   registers in :attr:`response.ata_registers <scsi.SCSIResponse.ata_registers>`.
+
+   On ATAPI drives, pass a :class:`ata.structures.Command12` or
+   :class:`ata.structures.Command16` directly to :class:`scsi.Command` for ATA
+   pass-through. Raw bytes go to the packet device, where opcode ``0xA1``
+   means BLANK.
+
 NVMe
 ----
 
@@ -97,15 +107,22 @@ For nonstandard requests, pass ``validate=False`` to :class:`nvme.AdminCommand`
 to skip direction and encoded length checks. Field widths, buffer bounds
 and backend limits still apply.
 
+On Linux and FreeBSD, NVMe admin commands report no residual byte count.
+When the transfer size is unknown,
+:attr:`response.bytes_transferred <commands.Response.bytes_transferred>`
+is ``None`` and :attr:`response.raw <commands.Response.raw>` contains the
+full read buffer.
+
 .. note::
 
    **Linux** supports vendor admin opcodes and explicit namespace IDs,
    such as :class:`nvme.IdentifyNamespace(nsid=1) <nvme.IdentifyNamespace>`
-   on ``/dev/nvme0``. The admin ioctl reports no residual count. When the
-   transfer size is unknown,
-   :attr:`response.bytes_transferred <commands.Response.bytes_transferred>`
-   is ``None`` and :attr:`response.raw <commands.Response.raw>` contains the
-   full read buffer.
+   on ``/dev/nvme0``.
+
+.. note::
+
+   **FreeBSD** accepts explicit namespace IDs on CAM namespace devices.
+   The driver controls timeouts, so SMARTie rejects custom NVMe timeouts.
 
 .. note::
 

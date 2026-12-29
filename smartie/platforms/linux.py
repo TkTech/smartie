@@ -154,9 +154,5 @@ class LinuxBackend:
             status=Status.from_buffer_copy(result.to_bytes(2, "little")),
             result=header.result,
         )
-        # The admin ioctl returns no residual byte count.
-        known = response and command.expected_length == command.length
-        response._complete(
-            data, command.length if known or not command.length else None
-        )
+        response._complete_admin(data)
         return response

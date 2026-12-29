@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.1.0
+
+SMARTie now supports ATA, SCSI and NVMe drives on 64-bit FreeBSD. [#1][1]
+
+On Linux and FreeBSD, `smartie enumerate` and `smartie api list` include
+drives with SMART disabled. Device faults and busy drives still raise
+`SCSIError` when reading SMART thresholds.
+
+### Upgrading from 5.0.0
+
+- `ata.PassThrough16` now requires `EXTEND` for FPDMA. For queued reads and
+  writes, pass the count in `sectors` and omit `features`.
+
 ## 5.0.0
 
 SMARTie now detects NVMe drives on Windows and reads their model, serial
@@ -87,6 +100,7 @@ guest on Python 3.11–3.15 and checks code with Ruff and Pyrefly via `make lint
 See the [development guide](docs/development.rst) for local Linux and Windows
 test runs.
 
+[1]: https://github.com/TkTech/smartie/issues/1
 [8]: https://github.com/TkTech/smartie/issues/8
 [17]: https://github.com/TkTech/smartie/pull/17
 [19]: https://github.com/TkTech/smartie/issues/19

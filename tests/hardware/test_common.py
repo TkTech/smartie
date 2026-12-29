@@ -37,7 +37,7 @@ def test_enumerates_every_drive(drives):
     assert expected <= {d.path for d in get_all_devices()}
 
 
-@linux_only
+@pytest.mark.skipif(platform.system() == "Windows", reason="POSIX symlinks")
 @pytest.mark.parametrize(
     "kind,alias",
     [("nvme", "disk"), ("ata", "nvme0")],
@@ -132,7 +132,7 @@ def test_not_a_drive(path, tmp_path):
     assert error.value.errno == errno.ENOTTY
 
 
-@linux_only
+@pytest.mark.skipif(platform.system() == "Windows", reason="POSIX permissions")
 def test_without_root(drive):
     script = (
         "import os, sys; os.setgid(65534); os.setuid(65534)\n"
@@ -164,6 +164,34 @@ def test_cli_details(drive):
         model = device.model
     assert model in run_cli("details", drive.path)
     assert json.loads(run_cli("api", "get", drive.path))["model"] == model
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="needs smartctl")
+def test_disabled_smart(drives):
+    disk = next(d for d in drives if d.kind == "ata")
+    try:
+        subprocess.run(["smartctl", "-s", "off", disk.path], check=True)
+        with disk.open() as device:
+            for command in (ata.SmartReadData(), ata.SmartReturnStatus()):
+                response = device.execute(command, check=False)
+                assert response._ata_aborted
+        listed = json.loads(run_cli("api", "list"))
+        entry = next(d for d in listed if d["path"] == disk.path)
+        assert entry["temperature"] is None
+        assert disk.path in run_cli("enumerate")
+    finally:
+        subprocess.run(["smartctl", "-s", "on", disk.path], check=True)
+
+
+@pytest.mark.skipif(platform.system() != "FreeBSD", reason="native ATA")
+def test_native_ata_inquiry(ata):
+    from click.testing import CliRunner
+
+    from smartie.cli import cli
+
+    result = CliRunner().invoke(cli, ["dump", ata.path, "inquiry"])
+    assert result.exit_code == 1
+    assert result.output == "Error: Command unsupported by this device.\n"
 
 
 def test_cli_dump(drive):

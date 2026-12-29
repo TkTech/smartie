@@ -34,14 +34,16 @@ __all__ = (
 
 def identify(device, *, check=True):
     """Try ATA IDENTIFY, then IDENTIFY PACKET DEVICE if the drive rejects it."""
-    from smartie.scsi import SenseKey
+    from smartie.scsi import SenseKey, _SCSIInfo
 
+    info = getattr(device, "_info", None)
+    if isinstance(info, _SCSIInfo) and info.atapi:
+        return device.execute(Identify(packet=True), check=check)
     response = device.execute(Identify(), check=False)
-    if not response.transport_error and getattr(
-        response.sense, "sense_key", None
-    ) in (
-        SenseKey.ILLEGAL_REQUEST,
-        SenseKey.ABORTED_COMMAND,
+    if response._ata_aborted or (
+        not response.transport_error
+        and getattr(response.sense, "sense_key", None)
+        in (SenseKey.ILLEGAL_REQUEST, SenseKey.ABORTED_COMMAND)
     ):
         return device.execute(Identify(packet=True), check=check)
     if check:

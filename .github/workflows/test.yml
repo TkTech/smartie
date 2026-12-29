@@ -50,3 +50,20 @@ jobs:
             sudo setfacl -m "u:$USER:rw" /dev/kvm
           fi
           uv run pytest --vm-kernel "$kernel"
+
+  freebsd:
+    name: Testing emulated drives (FreeBSD)
+    runs-on: ubuntu-24.04
+    env:
+      UV_PYTHON: "3.14"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Installing QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends acl qemu-system-x86 qemu-utils
+          if [ -e /dev/kvm ]; then
+            sudo setfacl -m "u:$USER:rw" /dev/kvm
+          fi
+      - run: uv run --group vm pytest --vm freebsd

@@ -1,5 +1,6 @@
 import ctypes
 import platform
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,7 +56,7 @@ def test_capacity(scsi):
 
 @pytest.fixture
 def scsi_debug(drives):
-    if WINDOWS:
+    if platform.system() != "Linux":
         pytest.skip("requires Linux scsi_debug")
     drive = next(d for d in drives if d.id == "scsi-debug")
     with drive.open() as device:
@@ -85,6 +86,50 @@ def test_ata_smart(ata):
     assert len(smart.raw) == 512
     assert smart.data.checksum == smart.raw[511]
     assert sum(smart.raw) % 256 == 0
+
+
+@pytest.mark.skipif(
+    platform.system() != "FreeBSD", reason="CAM ATA translation"
+)
+def test_cam_queued_read(ata):
+    command = smartie.ata.PassThrough16(
+        smartie.ata.Opcode.READ_FPDMA_QUEUED,
+        protocol=smartie.ata.Protocol.FPDMA,
+        sectors=1,
+    )
+    with ata.open() as device:
+        response = device.execute(command, timeout=0)
+    assert response.platform_header.header.timeout == 3000
+    assert response.raw == bytes(512)
+
+
+@pytest.mark.skipif(platform.system() != "FreeBSD", reason="CAM ATAPI routing")
+def test_cam_optical_opcode(atapi):
+    from smartie.ata.structures import Command12
+
+    cdb = Command12(operation_code=0xA1)
+    typed = smartie.scsi.Command(cdb)
+    raw = smartie.scsi.Command(bytes(cdb))
+    assert typed == raw
+    with atapi.open() as device:
+        info = device._info
+        assert info.uses_ata(typed)
+        assert not info.uses_ata(raw)
+        inquiry = device.execute(smartie.scsi.Inquiry(), timeout=0)
+        assert inquiry.platform_header.header.timeout == 3000
+
+
+def test_identify_wrapper(ata):
+    with ata.open() as device:
+        response = smartie.ata.identify(SimpleNamespace(execute=device.execute))
+    assert len(response.raw) == 512
+
+
+@pytest.mark.skipif(platform.system() != "FreeBSD", reason="CAM ATA abort")
+def test_cam_packet_identify(atapi):
+    with atapi.open() as device:
+        response = smartie.ata.identify(SimpleNamespace(execute=device.execute))
+    assert response.data.device_type == 1
 
 
 def test_reuse_command(nvme):
@@ -136,6 +181,15 @@ def test_transfer_buffers():
 
 
 def test_command_encoding():
+    queued = smartie.ata.PassThrough16(
+        smartie.ata.Opcode.WRITE_FPDMA_QUEUED,
+        protocol=smartie.ata.Protocol.FPDMA,
+        sectors=1,
+        write=bytes(512),
+    )
+    assert bytes(queued) == bytes.fromhex(
+        "85 19 05 00 01 00 00 00 00 00 00 00 00 40 61 00"
+    )
     command = smartie.ata.PassThrough16(
         command=0x24,
         lba=0x010203040506,

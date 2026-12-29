@@ -29,7 +29,7 @@ pip install smartie[cli]
 ### This library isn't returning any of my drives?
 
 The APIs this library uses to communicate with devices typically require
-root (on Linux) or administrator (on Windows) access to work.
+root access on Linux and FreeBSD or administrator access on Windows.
 
 ### My drive doesn't work with this library?
 

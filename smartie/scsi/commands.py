@@ -2,9 +2,10 @@
 
 import ctypes
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, overload
 
+from smartie.ata.structures import Command12, Command16
 from smartie.commands import Command as BaseCommand
 from smartie.commands import Read, T, Write, uint
 from smartie.scsi.structures import (
@@ -19,9 +20,13 @@ class Command(BaseCommand[T]):
     """A raw SCSI command with an optional input or output buffer."""
 
     cdb: bytes
+    _ata_passthrough: bool = field(compare=False)
 
     def __init__(self, cdb, *, read: Read = None, write: Write = None):
         super().__init__(read, write)
+        object.__setattr__(
+            self, "_ata_passthrough", isinstance(cdb, (Command12, Command16))
+        )
         object.__setattr__(self, "cdb", bytes(memoryview(cdb)))
         if not 1 <= len(self.cdb) <= 255:
             raise ValueError("A SCSI CDB must contain 1 to 255 bytes")

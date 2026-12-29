@@ -1,18 +1,25 @@
 """The same drive definitions configure QEMU and the guest's test manifest."""
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 MIB = 1024 * 1024
+CACHE = (
+    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    / "smartie-vm"
+)
 
 LINUX = "linux"
 WINDOWS = "windows"
+FREEBSD = "freebsd"
 
 
 @dataclass(frozen=True)
@@ -24,7 +31,7 @@ class Drive:
     expect: dict[str, Any]
     # Empty for disks supplied by the guest kernel, such as scsi_debug.
     devices: tuple[str, ...] = ()
-    guests: tuple[str, ...] = (LINUX, WINDOWS)
+    guests: tuple[str, ...] = (LINUX, WINDOWS, FREEBSD)
 
 
 def _nvme(name: str, size_mib: int, warning: int = 0) -> Drive:
@@ -52,7 +59,7 @@ def _sata(
         id=name,
         kind="ata",
         size_mib=size_mib,
-        expect={"model": model, "serial": serial},
+        expect={"model": model, "serial": serial.strip()},
         devices=(
             (
                 f"ide-hd,drive={name},bus=ide.{port},serial={serial},"
@@ -100,10 +107,16 @@ DRIVES = [
     _nvme("nvme", 64),
     # Low spare capacity (bit 0) and degraded reliability (bit 2).
     _nvme("nvme-failing", 65, warning=5),
-    _sata("sata-hdd", 66, 0, "SMARTIE SATA HDD", "SN-SATA-HDD", rpm=7200),
+    _sata("sata-hdd", 66, 0, "SMARTIE SATA HDD", " ", rpm=7200),
     # Model and serial fill their fields, so there's no padding to strip.
     _sata("sata-ssd", 67, 1, "M" * 40, "S" * 20, rpm=1),
-    _scsi("virtio", 68, "virtio-scsi-pci,id=vscsi", "vscsi.0"),
+    _scsi(
+        "virtio",
+        68,
+        "virtio-scsi-pci,id=vscsi",
+        "vscsi.0",
+        guests=(LINUX, FREEBSD),
+    ),
     # QEMU drops sense data from this controller.
     _scsi(
         "sas",
@@ -169,6 +182,58 @@ def manifest(guest: str) -> list[dict[str, Any]]:
         }
         for d in drives_for(guest)
     ]
+
+
+def download(url: str, sha256: str) -> Path:
+    path = CACHE / url.rsplit("/", 1)[1]
+    if path.exists():
+        return path
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".part")
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url) as response, partial.open("wb") as f:
+        total = int(response.headers.get("Content-Length", 0))
+        done = 0
+        reported = -1
+        while chunk := response.read(1024 * 1024):
+            f.write(chunk)
+            digest.update(chunk)
+            done += len(chunk)
+            if total and done * 10 // total != reported:
+                reported = done * 10 // total
+                print(f"Downloading {path.name}: {reported * 10}%", flush=True)
+    if digest.hexdigest() != sha256:
+        partial.unlink()
+        raise SystemExit(f"{url} doesn't have the expected SHA-256.")
+    partial.rename(path)
+    return path
+
+
+def require_pycdlib():
+    try:
+        import pycdlib
+    except ImportError:
+        raise SystemExit("pycdlib is missing: uv sync --all-extras --group vm")
+    return pycdlib
+
+
+def make_iso(source: Path, dest: Path, label: str = "SMARTIE"):
+    pycdlib = require_pycdlib()
+    iso = pycdlib.PyCdlib()
+    iso.new(joliet=3, vol_ident=label)
+    iso_dirs = {source: ""}
+    # Guests use Joliet names. ISO 9660 names only need to be unique.
+    for i, path in enumerate(sorted(source.rglob("*"))):
+        name = "/" + path.relative_to(source).as_posix()
+        short = f"{iso_dirs[path.parent]}/{i:07}"
+        if path.is_dir():
+            iso_dirs[path] = short
+            iso.add_directory(short, joliet_path=name)
+        else:
+            iso.add_file(str(path), f"{short}.;1", joliet_path=name)
+    iso.write(str(dest))
+    iso.close()
 
 
 def install_packages(site: Path, version: str, *options: str):

@@ -219,7 +219,7 @@ def dump_command(path: str, command: str, display: str = "pretty"):
     with smartie.open(path) as device:
         if isinstance(device, scsi.SCSIDevice):
             commands = {
-                "inquiry": scsi.Inquiry,
+                "inquiry": None if device._info.native_ata else scsi.Inquiry,
                 "identify": ata.Identify,
                 "smart": ata.SmartReadData,
                 "thresholds": ata.SmartReadThresholds,

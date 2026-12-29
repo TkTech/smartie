@@ -9,6 +9,10 @@ def get_backend():
         from smartie.platforms.linux import LinuxBackend
 
         return LinuxBackend()
+    if system == "FreeBSD":
+        from smartie.platforms.freebsd import FreeBSDBackend
+
+        return FreeBSDBackend()
     if system == "Windows":
         from smartie.platforms.win32 import WindowsBackend
 
