@@ -118,7 +118,7 @@ def test_command_error(scsi):
     assert deferred.value.response is response
     if transport:
         assert response.transport_error
-        assert not response._ata_unavailable
+        assert not response._unavailable
         return
     sense = response.sense
     assert response.error.sense is sense

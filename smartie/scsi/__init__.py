@@ -117,7 +117,7 @@ class SCSIResponse(Response[T]):
         return None
 
     @property
-    def _ata_unavailable(self) -> bool:
+    def _unavailable(self) -> bool:
         sense = self.sense
         if self.transport_error or sense is None or isinstance(sense, bytes):
             return False
@@ -165,7 +165,7 @@ class _SCSIReadings:
     @cached_property
     def _identify(self):
         response = ata.identify(self.device, check=False)
-        if response._ata_unavailable:
+        if response._unavailable:
             return None
         response.raise_for_status()
         return response.data
@@ -174,29 +174,52 @@ class _SCSIReadings:
     def _inquiry(self):
         return self.device.execute(Inquiry()).data
 
-    def _identity_field(self, ata_field, scsi_field):
-        if self._identify is not None:
-            value = swap_bytes(getattr(self._identify, ata_field)).strip(
-                b" \x00"
-            )
-            if value:
-                return value.decode()
+    def _ata_string(self, field: str) -> str:
+        if self._identify is None:
+            return ""
         return (
-            bytes(getattr(self._inquiry, scsi_field)).strip(b" \x00").decode()
+            swap_bytes(getattr(self._identify, field)).strip(b" \x00").decode()
         )
+
+    def _page(self, command: Command[bytes]) -> bytes:
+        response = self.device.execute(command, check=False)
+        if response._unavailable:
+            return b""
+        response.raise_for_status()
+        return response.raw
 
     @cached_property
     def model(self) -> str:
-        return self._identity_field("model_number", "product_identification")
+        return (
+            self._ata_string("model_number")
+            or bytes(self._inquiry.product_identification)
+            .strip(b" \x00")
+            .decode()
+        )
 
     @property
     def serial(self) -> str:
-        return self._identity_field("serial_number", "vendor_specific_1")
+        serial = self._ata_string("serial_number")
+        if serial:
+            return serial
+        page = self._page(
+            Inquiry(evpd=True, page_code=0x80, allocation_length=255)
+        )
+        if len(page) < 4 or page[1] != 0x80:
+            return ""
+        end = 4 + int.from_bytes(page[2:4], "big")
+        if end > len(page):
+            raise OSError("Truncated SCSI unit serial number")
+        return page[4:end].strip(b" \x00").decode("ascii", errors="replace")
 
     @property
     def temperature(self) -> int | None:
-        temp = self.smart_table.get(0xBE) or self.smart_table.get(0xC2)
-        return temp.p_value if temp is not None else None
+        if self.smart_table:
+            temp = self.smart_table.get(0xBE) or self.smart_table.get(0xC2)
+            return temp.p_value if temp is not None else None
+        if self._identify is not None:
+            return None
+        return _temperature(self._page(LogSense(0x0D)))
 
     @property
     def filters(self) -> list[str]:
@@ -205,7 +228,7 @@ class _SCSIReadings:
     @cached_property
     def smart_table(self) -> dict[int, SMARTAttribute]:
         thresholds = self.device.execute(ata.SmartReadThresholds(), check=False)
-        if thresholds._ata_unavailable or (
+        if thresholds._unavailable or (
             not thresholds.transport_error
             and getattr(thresholds.sense, "sense_key", None)
             == SenseKey.ABORTED_COMMAND
@@ -217,6 +240,22 @@ class _SCSIReadings:
         attributes = get_drive_entry(self.filters).smart_attributes
         smart = self.device.execute(ata.SmartReadData()).data
         return _parse_smart(smart, thresholds.data, attributes)
+
+
+def _temperature(page: bytes) -> int | None:
+    if len(page) < 4 or page[0] & 0x3F != 0x0D or page[1] != 0:
+        return None
+    end = min(len(page), 4 + int.from_bytes(page[2:4], "big"))
+    offset = 4
+    while offset + 4 <= end:
+        length = page[offset + 3]
+        if offset + 4 + length > end:
+            return None
+        if page[offset : offset + 2] == b"\x00\x00" and length == 2:
+            value = page[offset + 5]
+            return None if value == 0xFF else value
+        offset += 4 + length
+    return None
 
 
 def _parse_smart(smart, thresholds, attributes) -> dict[int, SMARTAttribute]:

@@ -56,15 +56,7 @@ def test_model(drive):
         assert device.model == drive.expect["model"]
 
 
-def test_serial(drive, request):
-    if drive.kind == "scsi":
-        request.applymarker(
-            pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="needs INQUIRY's Unit Serial Number page (0x80)",
-            )
-        )
+def test_serial(drive):
     serial = drive.expect.get("serial")
     if serial is None:
         serial = drive.smartctl["serial_number"]
@@ -72,19 +64,11 @@ def test_serial(drive, request):
         assert device.serial == serial
 
 
-def test_temperature_matches_smartctl(drive, request):
+def test_temperature_matches_smartctl(drive):
     expected = drive.smartctl.get("temperature", {}).get("current")
     # smartctl uses 0 for SCSI and optical drives without a reading.
     if drive.kind in ("scsi", "atapi") and expected == 0:
         expected = None
-    if drive.kind == "scsi" and expected:
-        request.applymarker(
-            pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="needs LOG SENSE's Temperature page (0x0D)",
-            )
-        )
     with drive.open() as device:
         assert device.temperature == expected
 

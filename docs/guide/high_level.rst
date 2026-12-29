@@ -43,5 +43,6 @@ and :attr:`SMART data <smartie.device.Device.smart_table>`.
             for attribute in device.smart_table.values():
                 print(attribute.name, attribute.current_value)
 
-An empty table means the drive supplied no SMART attributes. A temperature
-of ``None`` means SMARTie could not obtain a reading.
+SCSI drives can report a temperature even when the SMART table is empty.
+If the drive omits the serial number, ``serial`` is an empty string.
+An unavailable temperature is ``None``.
