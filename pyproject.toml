@@ -1,6 +1,6 @@
 [project]
 name = "smartie"
-version = "4.0.4"
+version = "5.0.0"
 description = "A pure-python S.M.A.R.T library."
 authors = [
     { name = "Tyler Kennedy", email = "tk@tkte.ch" }

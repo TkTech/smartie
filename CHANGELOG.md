@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0.0 (unreleased)
+## 5.0.0
 
 SMARTie now detects NVMe drives on Windows and reads their model, serial
 number, temperature, and SMART health data through the same API and CLI
@@ -59,10 +59,10 @@ commands, custom requests, and inspecting failures with `check=False`.
   remain visible in `smartie enumerate` and `smartie api list`. Discovery
   continues for other drives. [#20][20] [#21][21]
 - SMARTie falls back to SCSI INQUIRY when a drive rejects ATA IDENTIFY.
+  For native SCSI drives, it reads the serial number from VPD page `0x80`
+  and the current temperature from LOG SENSE page `0x0D`. [#8][8]
   The `smart_table` property returns an empty dictionary for drives that
   do not support ATA SMART thresholds. Transport errors propagate.
-  Native SCSI temperature and serial number reporting remain incomplete.
-  [#8][8]
 - Linux and Windows no longer treat every SCSI `CHECK CONDITION` as success.
   Successful ATA commands can still request register data with `CK_COND`.
   Linux also checks for transport errors, and Windows checks for I/O
@@ -83,8 +83,9 @@ commands, custom requests, and inspecting failures with `check=False`.
 ### Development
 
 The test suite now runs against emulated drives in QEMU. CI runs the Linux
-guest on Python 3.11–3.15. See the [development guide](docs/development.rst)
-for local Linux and Windows test runs.
+guest on Python 3.11–3.15 and checks code with Ruff and Pyrefly via `make lint`.
+See the [development guide](docs/development.rst) for local Linux and Windows
+test runs.
 
 [8]: https://github.com/TkTech/smartie/issues/8
 [17]: https://github.com/TkTech/smartie/pull/17
