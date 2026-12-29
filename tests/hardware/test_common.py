@@ -8,7 +8,6 @@ import sys
 import pytest
 
 from smartie.device import get_all_devices, get_device
-from tests.hardware import NO_WINDOWS_NVME
 
 linux_only = pytest.mark.skipif(
     platform.system() != "Linux", reason="only applies to Linux"
@@ -39,8 +38,6 @@ def test_model(drive):
 
 
 def test_serial(drive, request):
-    if drive.kind == "nvme":
-        request.applymarker(NO_WINDOWS_NVME)
     if drive.kind == "scsi":
         request.applymarker(
             pytest.mark.xfail(

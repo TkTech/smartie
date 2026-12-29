@@ -72,6 +72,10 @@ for extracting additional information from the response.
 NVMe
 ----
 
+Windows supports Identify, Get Log Page (including SMART), and Get Features
+through storage property queries. A failed query raises ``OSError``. Windows
+does not return the NVMe status field, so ``response.status_field`` is ``None``.
+
 To send an NVMe IDENTIFY command to a device:
 
 .. code-block:: python

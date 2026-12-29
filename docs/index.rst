@@ -116,7 +116,7 @@ Supported Platforms
    * - Windows
      - Yes
      - Yes
-     - In-progress
+     - Yes
    * - OS X
      - Yes
      - In-progress
